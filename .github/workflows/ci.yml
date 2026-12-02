@@ -62,7 +62,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: markup-carve/carve
-          ref: bbdf093ac88eae2d6dd4c9a800fb25771c6bf0ea
+          ref: 197a42ca8c04f5f26ca62e193288f652bfb48003
           path: carve-spec
 
       - uses: actions/setup-node@v5

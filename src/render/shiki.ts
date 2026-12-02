@@ -400,6 +400,21 @@ function parseHighlightLines(value: string | undefined, warned: Set<string>): Se
 }
 
 /**
+ * The figure attributes of the next captioned block with this content. Inside
+ * the figure the block keeps only its line options (C2-H-063), so a block
+ * whose attributes are not a subset of the collected ones is another block.
+ */
+function captionedAttrs(queue: Attrs[] | undefined, own: EngineAttrs | undefined): Attrs | undefined {
+  const next = queue?.[0]
+  if (next === undefined) return undefined
+  const classes = own?.classes ?? []
+  const pairs = own?.keyValues ?? []
+  const within = own?.id === undefined && classes.every((name) => next.classes?.includes(name)) &&
+    pairs.every(([key, value]) => next.keyValues?.[key] === value)
+  return within ? queue!.shift() : undefined
+}
+
+/**
  * A captioned fence's attribute line belongs to the figure (PART 9 §4b,
  * markup-carve/carve#2370), so the render directives are read from there too.
  */
@@ -616,7 +631,7 @@ export function createShikiExtensionFromHighlighter(highlight: ShikiHighlightCal
       const lang = node.syntax
       const content = fenceContent(node.value)
       const title = node.title === undefined ? undefined : plainText(node.title)
-      const figureAttrs = node.attrs === undefined ? captioned.get(keyOf(node))?.shift() : undefined
+      const figureAttrs = captionedAttrs(captioned.get(keyOf(node)), node.attrs)
       const own = localAttrs(node.attrs, title)
       const ctx = engineContext
       const html = highlight(content, lang, own, ctx, figureAttrs)
