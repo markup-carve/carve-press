@@ -153,6 +153,9 @@ const RENDER_DIRECTIVE_KEYS = ['title', 'hl', 'start']
 const RENDER_DIRECTIVE_CLASSES = ['line-numbers', 'no-line-numbers']
 const FIGURE_DIRECTIVE_KEYS = ['hl', 'start']
 const FIGURE_DIRECTIVE_CLASSES = [...RENDER_DIRECTIVE_CLASSES, 'diff']
+/** C2-H-211: the line options a captioned code block keeps on its `<pre>`. */
+const LINE_OPTION_CLASSES = ['line-numbers']
+const LINE_OPTION_KEYS = ['data-line-start', 'data-highlight']
 /** Shiki's own `[!code ...]` notation handling, in the order it documents. */
 const NOTATION_TRANSFORMERS = [
   transformerNotationDiff,
@@ -400,6 +403,24 @@ function parseHighlightLines(value: string | undefined, warned: Set<string>): Se
 }
 
 /**
+ * The figure attributes of the next captioned block with this content. Inside
+ * the figure the block keeps exactly its line options (C2-H-063), so a block
+ * whose attributes are anything else is another, uncaptioned block.
+ */
+function captionedAttrs(queue: Attrs[] | undefined, own: EngineAttrs | undefined): Attrs | undefined {
+  const next = queue?.[0]
+  if (next === undefined) return undefined
+  const lineClasses = (next.classes ?? []).filter((name) => LINE_OPTION_CLASSES.includes(name))
+  const linePairs = Object.entries(next.keyValues ?? {}).filter(([key]) => LINE_OPTION_KEYS.includes(key))
+  const classes = own?.classes ?? []
+  const pairs = own?.keyValues ?? []
+  const same = own?.id === undefined && classes.length === lineClasses.length &&
+    classes.every((name) => lineClasses.includes(name)) && pairs.length === linePairs.length &&
+    pairs.every(([key, value]) => next.keyValues?.[key] === value && LINE_OPTION_KEYS.includes(key))
+  return same ? queue!.shift() : undefined
+}
+
+/**
  * A captioned fence's attribute line belongs to the figure (PART 9 §4b,
  * markup-carve/carve#2370), so the render directives are read from there too.
  */
@@ -616,7 +637,7 @@ export function createShikiExtensionFromHighlighter(highlight: ShikiHighlightCal
       const lang = node.syntax
       const content = fenceContent(node.value)
       const title = node.title === undefined ? undefined : plainText(node.title)
-      const figureAttrs = node.attrs === undefined ? captioned.get(keyOf(node))?.shift() : undefined
+      const figureAttrs = captionedAttrs(captioned.get(keyOf(node)), node.attrs)
       const own = localAttrs(node.attrs, title)
       const ctx = engineContext
       const html = highlight(content, lang, own, ctx, figureAttrs)
