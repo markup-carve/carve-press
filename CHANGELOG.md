@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
 Sites build with the Carve 0.2 engine and its rules.
 
 ### Breaking
@@ -20,6 +21,8 @@ Sites build with the Carve 0.2 engine and its rules.
 - The playground preview no longer adds a table of contents, section numbers or shifted headings that the page itself does not have (#124).
 - A new guide page, Upgrading to Carve 0.2, covers the profile and link policy changes (#124).
 - Pages render the late Carve 0.2 syntax: leaf extension lines (`::youtube[ID]`), glued div names (`:::note`) and snippets (#129).
+
+**Full Changelog**: https://github.com/markup-carve/carve-press/compare/v0.1.10...v0.2.0
 
 ## [0.1.10] - 2026-11-12
 
