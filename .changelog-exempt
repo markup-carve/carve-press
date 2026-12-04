@@ -1,0 +1,2 @@
+# Merges left out of the CHANGELOG on purpose, one per line as `<number>: <reason>`.
+126: CI check for commit pins, nothing shipped
