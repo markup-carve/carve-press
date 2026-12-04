@@ -160,6 +160,14 @@ describe('createShikiExtension', () => {
     expect(html).toContain('class="line highlighted"')
   })
 
+  it('keeps a captioned fence\'s directives off an identical uncaptioned fence before it', () => {
+    const html = renderWithStack('{.foo}\n```js\none\n```\n\n{.foo .line-numbers start="5"}\n```js\none\n```\n^ x\n', [ext])
+    const [first, second] = html.split('<figure')
+    expect(first).not.toContain('code-block--line-numbers')
+    expect(second).toContain('code-block--line-numbers')
+    expect(second).toContain('--code-block-line-start: 4')
+  })
+
   it('leaves an ordinary language fence without the diff presentation', () => {
     const html = renderWithStack('```js\n- old();\n```\n', [ext])
     expect(html).not.toContain('has-diff')
