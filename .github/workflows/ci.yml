@@ -20,17 +20,8 @@ jobs:
       # install a git clone, a reachable GitHub, and any `insteadOf` rewrite the
       # machine happens to carry - and gives up the registry integrity hash.
       #
-      # The specs sat on `main` for months while every required check stayed
-      # green, because none of them read the specs: #25 tried to remove them and
-      # was failed by a SCHEDULED job, hours after the merge. engine-pins.yml
-      # rejects the shape too, but it is the assertion a reviewer sees on the
-      # pull request that matters, which is why this runs first and on every push.
+      # Check the consumer's dependency specs on every push.
       - name: No dependency is installed over git
-        # The 0.2 engine has no registry release yet, so a commit pin on a
-        # markup-carve repository is accepted; a tag stays strict.
-        env:
-          # accept the 0.2 commit pin on main until 0.2.0 is released
-          CARVE_PRERELEASE_PINS: ${{ !startsWith(github.ref, 'refs/tags/') && '1' || '' }}
         run: node tools/no-git-dependencies.mjs
 
       # Kept for TRANSITIVE git specs: nothing in this manifest resolves over git
@@ -62,7 +53,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: markup-carve/carve
-          ref: 197a42ca8c04f5f26ca62e193288f652bfb48003
+          ref: 0.2.0
           path: carve-spec
 
       - uses: actions/setup-node@v5

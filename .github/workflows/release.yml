@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: package.json version matches the tag
+      - name: Package and lockfile versions match the tag
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -z "$RELEASE_VERSION" ]; then
             tag="$(node -p 'require("./package.json").version')"
@@ -42,10 +42,16 @@ jobs:
           else
             tag="${RELEASE_TAG#v}"
           fi
-          got="$(node -p 'require("./package.json").version')"
-          [ "$got" = "$tag" ] \
-            || { echo "::error::package.json declares '$got', tag is '$tag'"; exit 1; }
-          echo "version $got"
+          for surface in 'package.json' 'package-lock.json' 'package-lock.json root'; do
+            case "$surface" in
+              'package.json') got="$(node -p 'require("./package.json").version')" ;;
+              'package-lock.json') got="$(node -p 'require("./package-lock.json").version')" ;;
+              *) got="$(node -p 'require("./package-lock.json").packages[""].version')" ;;
+            esac
+            [ "$got" = "$tag" ] \
+              || { echo "::error::$surface declares '$got', tag is '$tag'"; exit 1; }
+          done
+          echo "version $tag matches all package surfaces"
 
       - name: The changelog describes this version
         run: |
