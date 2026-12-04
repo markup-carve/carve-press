@@ -1,2 +1,3 @@
 # Merges left out of the CHANGELOG on purpose, one per line as `<number>: <reason>`.
 126: CI check for commit pins, nothing shipped
+136: Dependency pin refresh to carve-grammars 0.2.1; no user-facing behavior change
