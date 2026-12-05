@@ -1,6 +1,7 @@
 import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import type { CarvePressConfig, SiteExtension } from '../config.js'
+import { frontmatterExcerpt, regionExcerpt } from '../content/excerpt.js'
 import { BuildError } from '../errors.js'
 import type { RenderedPage } from '../render/page.js'
 import { absoluteRouteUrl, escapeXml } from './url.js'
@@ -33,11 +34,7 @@ async function updated(page: RenderedPage): Promise<Date> {
 }
 
 function description(page: RenderedPage): string {
-  const excerpt = page.page.frontmatter.excerpt
-  if (typeof excerpt === 'string') return excerpt
-  const desc = page.page.frontmatter.description
-  if (typeof desc === 'string') return desc
-  return page.searchDoc.text
+  return frontmatterExcerpt(page.page.frontmatter) ?? regionExcerpt(page.page.source) ?? page.searchDoc.text
 }
 
 async function feedPages(rendered: RenderedPage[], config: CarvePressConfig): Promise<Array<{ page: RenderedPage; date: Date }>> {
