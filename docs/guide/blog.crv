@@ -50,7 +50,9 @@ A region keeps the teaser in the post itself, so it is written once:
 
 ```carve "summary region"
 %% #region summary
+
 Links now fail in CI instead of in readers' tabs.
+
 %% #endregion
 
 The rest of the post.
