@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import type { SiteExtension } from '../config.js'
 import type { Page } from '../content/discover.js'
+import { frontmatterExcerpt, proseExcerpt, regionExcerpt } from '../content/excerpt.js'
 import { routeKey } from '../content/route.js'
 import { SourceError } from '../errors.js'
 
@@ -37,24 +38,8 @@ function validDate(value: unknown): Date | undefined {
   return new Date(time)
 }
 
-function proseExcerpt(source: string): string {
-  for (const block of source.split(/\n{2,}/)) {
-    const text = block
-      .replace(/^#+\s+/gm, '')
-      .replace(/!\[[^\]]*]\([^)]*\)/g, '')
-      .replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
-      .replace(/[`*_~]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-    if (text !== '') return text
-  }
-  return ''
-}
-
 function excerptOf(page: Page): string {
-  if (typeof page.frontmatter.excerpt === 'string') return page.frontmatter.excerpt
-  if (typeof page.frontmatter.description === 'string') return page.frontmatter.description
-  return proseExcerpt(page.source)
+  return frontmatterExcerpt(page.frontmatter) ?? regionExcerpt(page.source) ?? proseExcerpt(page.source)
 }
 
 function markdownEscape(value: string): string {

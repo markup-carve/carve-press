@@ -37,5 +37,26 @@ excerpt: Links fail in CI instead of in readers' tabs.
 author: CarvePress Maintainers
 ```
 
+## Excerpts
+
+The blog index and the feed show a short summary of each post. CarvePress takes the first of these that a post has:
+
+1. `excerpt` in the frontmatter, or `summary`, the name other Carve hosts use
+2. `description` in the frontmatter
+3. a `summary` region in the body
+4. the first paragraph of the post, as plain text (blog index only; the feed uses the whole text instead)
+
+A region keeps the teaser in the post itself, so it is written once:
+
+```carve "summary region"
+%% #region summary
+Links now fail in CI instead of in readers' tabs.
+%% #endregion
+
+The rest of the post.
+```
+
+The markers are comments and render nothing.
+
 Posts are rendered with the `blog` layout by default. The generated [blog index](/blog/) and [tag index](/blog/tags/) are virtual pages.
 

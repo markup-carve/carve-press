@@ -33,7 +33,7 @@ A `---` on the first line always opens frontmatter, and the build fails when no 
 | `draft` | `boolean` | `false` | Draft pages are excluded from public derived outputs. |
 | `date` | `string` | required for blog posts | Blog and feed date. |
 | `tags` | `string[]` | `[]` | Blog tag pages. |
-| `excerpt` | `string` | description or first prose | Blog listing and feed summary. |
+| `excerpt` | `string` | `summary`, `description`, a `summary` region, then the first paragraph | Blog listing and feed summary. `summary` is read the same way when `excerpt` is missing. |
 | `author` | `string | string[]` | none | Blog post byline. |
 | `virtual` | `boolean` | internal | Marks generated pages. |
 

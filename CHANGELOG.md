@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixes
+
+- A blog post without an `excerpt` shows its first paragraph in the blog index again. The old excerpt took the first block of the raw source with Markdown regexes, so a post that opened with a heading showed the heading, `=` headings kept their marker, and Carve inline syntax leaked into the text.
+
+### Improvements
+
+- Blog and feed excerpts also read a `summary` key and a `summary` region (`%% #region summary` to `%% #endregion`), so a post keeps its teaser when it moves between Carve hosts.
+
 ## [0.2.0] - 2026-12-04
 Sites build with the Carve 0.2 engine and its rules.
 
