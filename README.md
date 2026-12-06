@@ -1,5 +1,9 @@
 # CarvePress
 
+[![CI](https://img.shields.io/github/actions/workflow/status/markup-carve/carve-press/ci.yml?branch=main&label=CI)](https://github.com/markup-carve/carve-press/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@markup-carve/carve-press)](https://www.npmjs.com/package/@markup-carve/carve-press)
+[![License](https://img.shields.io/github/license/markup-carve/carve-press)](LICENSE)
+
 CarvePress is a static site generator for the [Carve](https://github.com/markup-carve/carve) markup language. It discovers `.crv` pages, expands includes, renders through carve-js with a Shiki extension stack, validates links and cross-references at build time, and writes static HTML.
 
 The dogfood documentation site is built by CarvePress from `docs/` and is published at <https://markup-carve.github.io/carve-press/>.
