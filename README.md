@@ -10,6 +10,8 @@ The dogfood documentation site is built by CarvePress from `docs/` and is publis
 
 ## Install
 
+Requires Node.js 20.6 or newer.
+
 ```sh
 npm install --save-dev @markup-carve/carve-press
 ```
