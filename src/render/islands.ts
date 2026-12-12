@@ -1,4 +1,5 @@
-import type { Attrs, BlockExtensionNode, ExtensionRenderHost } from '@markup-carve/carve'
+import { type Attrs, type BlockExtensionNode, type ExtensionRenderHost, type OutputNode } from '@markup-carve/carve'
+import { element } from '@markup-carve/carve/extensions'
 import { BuildError } from '../errors.js'
 import { divExtension } from './div-extension.js'
 import type { PressExtension } from './press-extension.js'
@@ -77,13 +78,14 @@ export function islandsExtension(islands: Record<string, NormalizedIsland>): Pre
     return { name, definition, ...(props === undefined ? {} : { props }) }
   }
 
-  function render(node: BlockExtensionNode, host: ExtensionRenderHost): string {
+  function render(node: BlockExtensionNode, host: ExtensionRenderHost): OutputNode {
     const { name, definition, props } = definitionOf(node.attrs)
-    const fallback = host.blocks(node.children, host.blockDepth + 1)
-    const propsAttr = props === undefined ? '' : ` data-island-props="${host.escapeAttribute(props)}"`
-    return `<div class="island" data-island="${host.escapeAttribute(name)}" data-island-hydrate="${
-      definition.hydrate
-    }"${propsAttr}>${fallback}</div>`
+    return element('div', [
+      ['class', 'island'],
+      ['data-island', name],
+      ['data-island-hydrate', definition.hydrate],
+      ...(props === undefined ? [] : [['data-island-props', props] as const]),
+    ], [host.blocks(node.children, host.blockDepth + 1)])
   }
 
   return { name: 'carve-press-islands', ...divExtension('carve-press.island', 'island', render, (claim) => definitionOf(claim.attrs)) }

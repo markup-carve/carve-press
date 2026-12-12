@@ -1,4 +1,4 @@
-import type { BlockExtensionNode, ExtensionClaim, ExtensionRenderHost } from '@markup-carve/carve'
+import type { BlockExtensionNode, ExtensionClaim, ExtensionRenderHost, OutputNode } from '@markup-carve/carve'
 import type { PressExtension } from './press-extension.js'
 
 /**
@@ -8,8 +8,9 @@ import type { PressExtension } from './press-extension.js'
 export function divExtension(
   name: string,
   div: string,
-  render: (node: BlockExtensionNode, host: ExtensionRenderHost) => string,
+  render: (node: BlockExtensionNode, host: ExtensionRenderHost) => OutputNode,
   check?: (claim: Extract<ExtensionClaim, { form: 'div' }>) => void,
+  trustedRaw = false,
 ): Required<Pick<PressExtension, 'extensions' | 'renderers'>> {
   return {
     extensions: [
@@ -35,6 +36,6 @@ export function divExtension(
         },
       },
     ],
-    renderers: { [name]: { version: '1', render: (node, host) => render(node as BlockExtensionNode, host) } },
+    renderers: { [name]: { version: '1', trustedRaw, render: (node, host) => render(node as BlockExtensionNode, host) } },
   }
 }

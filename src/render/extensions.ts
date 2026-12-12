@@ -1,6 +1,7 @@
 import { basename } from 'node:path'
-import { tabsExtensions, tabsRenderer, type DocumentNode, type ExtensionDefinition, type Node } from '@markup-carve/carve'
+import { type DocumentNode, type Node } from '@markup-carve/carve'
 import {
+  tabs,
   citations,
   codeCallouts,
   codeGroup,
@@ -18,7 +19,6 @@ import {
   mathBlock,
   spoiler,
   tocPlacement,
-  tocRenderers,
   wikilinks,
 } from '@markup-carve/carve/extensions'
 import type { CarvePressConfig } from '../config.js'
@@ -34,11 +34,6 @@ import { tableScrollExtension } from './table-scroll.js'
 
 function named(name: string, entry: PressExtension): PressExtension {
   return { name, ...entry }
-}
-
-/** A bare definition (the navigation extensions) as a stack entry. */
-function definition(name: string, extension: ExtensionDefinition): PressExtension {
-  return { name, extensions: [extension] }
 }
 
 function dropPermalinks(nodes: readonly Node[]): void {
@@ -62,19 +57,20 @@ function dropPermalinks(nodes: readonly Node[]): void {
  * heading inside a container (a blog card's linked title) gets no anchor.
  */
 function topLevelPermalinks(): PressExtension {
-  const extension = headingPermalinks()
-  const transform = extension.documentTransform!
-  return definition('heading-permalinks', {
-    ...extension,
-    documentTransform(view: DocumentNode): DocumentNode {
-      const out = transform(view)
+  const bundle = headingPermalinks()
+  const extensions = bundle.extensions.map((extension) => {
+    const base = extension.documentTransform
+    if (base === undefined) return extension
+    return { ...extension, documentTransform: { ...base, transform(view: DocumentNode): DocumentNode {
+      const out = base.transform(view)
       for (const child of out.children) {
         const nested = (child as { children?: Node[] }).children
         if (child.type !== 'heading' && Array.isArray(nested)) dropPermalinks(nested)
       }
       return out
-    },
+    } } }
   })
+  return named('heading-permalinks', { ...bundle, extensions })
 }
 
 /** The host of `hostname`, which the link policy compares without the port, as 0.1 `profileBaseHost` did. */
@@ -91,25 +87,25 @@ function sitePolicy(config: CarvePressConfig): PressExtension[] {
   const options = config.carve.linkPolicy
   if (options === undefined) return []
   const baseHost = hostOf(config.hostname)
-  return [definition('link-policy', linkPolicy({ ...(baseHost === undefined ? {} : { baseHost }), ...options }))]
+  return [named('link-policy', linkPolicy({ ...(baseHost === undefined ? {} : { baseHost }), ...options }))]
 }
 
 function presetExtensions(preset: CarvePressConfig['carve']['preset']): PressExtension[] {
   const docs: PressExtension[] = [
-    { name: 'tabs', extensions: tabsExtensions, renderers: { 'carve.tabs': tabsRenderer } },
+    named('tabs', tabs()),
     named('details', details()),
     named('math-block', mathBlock()),
-    definition('external-links', externalLinks()),
+    named('external-links', externalLinks()),
     // tocPlacement only, deliberately: tableOfContents() injects a nav into
     // every document, which on this theme means a bare list of links above the
     // H1 duplicating the outline column. A page that wants one asks for it with
     // a ::: toc block.
-    { name: 'toc', extensions: [tocPlacement()], renderers: tocRenderers },
+    named('toc', tocPlacement()),
     named('wikilinks', wikilinks()),
   ]
   const full: PressExtension[] = [
     ...docs,
-    definition('headingNumbers', headingNumbers({ minLevel: 2 })),
+    named('headingNumbers', headingNumbers({ minLevel: 2 })),
     named('glossary', glossary()),
     named('index', indexTerms()),
     named('citations', citations()),

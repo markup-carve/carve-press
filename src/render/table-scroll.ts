@@ -1,4 +1,5 @@
-import type { Block, BlockExtensionNode, DocumentNode, ExtensionRenderHost, Node, TableNode } from '@markup-carve/carve'
+import { type Block, type BlockExtensionNode, type DocumentNode, type ExtensionRenderHost, type Node, type OutputAttribute, type OutputNode, type TableNode } from '@markup-carve/carve'
+import { element } from '@markup-carve/carve/extensions'
 import { declareExtension, type PressExtension } from './press-extension.js'
 
 const NAME = 'carve-press.table-scroll'
@@ -47,17 +48,16 @@ function wrapTables(blocks: Block[]): { blocks: Block[]; wrapped: boolean } {
   return { blocks: out, wrapped }
 }
 
-function render(node: BlockExtensionNode, host: ExtensionRenderHost): string {
+function render(node: BlockExtensionNode, host: ExtensionRenderHost): OutputNode {
   const table = node.children[0] as TableNode | undefined
-  const attrs = ['class="table-scroll"', 'tabindex="0"']
+  const attrs: OutputAttribute[] = [['class', 'table-scroll'], ['tabindex', '0']]
   if (table?.caption !== undefined) {
-    attrs.push('role="region"')
+    attrs.push(['role', 'region'])
     const id = captionId(table.caption.children)
-    if (id !== undefined) attrs.push(`aria-labelledby="${host.escapeAttribute(id)}"`)
-    else attrs.push(`aria-label="${host.escapeAttribute(captionText(table.caption.children).join('').replace(/\s+/g, ' ').trim())}"`)
+    if (id !== undefined) attrs.push(['aria-labelledby', id])
+    else attrs.push(['aria-label', captionText(table.caption.children).join('').replace(/\s+/g, ' ').trim()])
   }
-  const indent = '  '.repeat(host.blockDepth)
-  return `<div ${attrs.join(' ')}>\n${indent}  ${host.blocks(node.children, host.blockDepth + 1)}\n${indent}</div>`
+  return element('div', attrs, [host.blocks(node.children, host.blockDepth + 1)])
 }
 
 /** Wraps every table in a keyboard-focusable scroll region; a captioned one is named after its caption. */

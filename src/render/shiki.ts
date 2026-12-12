@@ -11,7 +11,7 @@ import {
 } from '@shikijs/transformers'
 import { diffCodeTransformer } from '@markup-carve/carve-grammars/shiki/diff'
 import { carveLightTheme, carveDarkTheme, extendTheme } from '@markup-carve/carve-grammars/shiki/themes'
-import { AST_VERSION, render, type Attrs as EngineAttrs, type CodeBlockNode, type DocumentNode, type Node } from '@markup-carve/carve'
+import { AST_VERSION, render, type Attrs as EngineAttrs, type CodeBlockNode, type DocumentNode, type Node, type ReadonlyNode } from '@markup-carve/carve'
 import type { ShikiLanguage } from '../config.js'
 import { fenceContent } from './fence.js'
 import { syntaxPalette } from './syntax-palette.js'
@@ -60,17 +60,17 @@ const engineContext: ShikiRenderContext = {
   escapeAttr: (value) => escapeAttr(value),
 }
 
-function plainText(nodes: readonly Node[] | undefined): string {
+function plainText(nodes: readonly ReadonlyNode<Node>[] | undefined): string {
   let out = ''
   for (const node of nodes ?? []) {
     const value = (node as { value?: unknown }).value
     if (typeof value === 'string') out += value
-    out += plainText((node as { children?: Node[] }).children)
+    out += plainText((node as { children?: readonly ReadonlyNode<Node>[] }).children)
   }
   return out
 }
 
-function localAttrs(attrs: EngineAttrs | undefined, title: string | undefined): Attrs | undefined {
+function localAttrs(attrs: ReadonlyNode<EngineAttrs> | undefined, title: string | undefined): Attrs | undefined {
   const keyValues: Record<string, string> = {}
   const order: string[] = []
   if (title !== undefined) {
@@ -84,7 +84,7 @@ function localAttrs(attrs: EngineAttrs | undefined, title: string | undefined): 
   if (attrs === undefined && title === undefined) return undefined
   return {
     ...(attrs?.id === undefined ? {} : { id: attrs.id }),
-    ...(attrs?.classes === undefined ? {} : { classes: attrs.classes }),
+    ...(attrs?.classes === undefined ? {} : { classes: [...attrs.classes] }),
     keyValues,
     order,
   }
@@ -407,7 +407,7 @@ function parseHighlightLines(value: string | undefined, warned: Set<string>): Se
  * the figure the block keeps exactly its line options (C2-H-063), so a block
  * whose attributes are anything else is another, uncaptioned block.
  */
-function captionedAttrs(queue: Attrs[] | undefined, own: EngineAttrs | undefined): Attrs | undefined {
+function captionedAttrs(queue: Attrs[] | undefined, own: ReadonlyNode<EngineAttrs> | undefined): Attrs | undefined {
   const next = queue?.[0]
   if (next === undefined) return undefined
   const lineClasses = (next.classes ?? []).filter((name) => LINE_OPTION_CLASSES.includes(name))
@@ -605,7 +605,7 @@ export function createShikiExtensionFromHighlighter(highlight: ShikiHighlightCal
   // The engine writes a captioned block's attributes on its <figure> and hands
   // the renderer the bare block, so a transform queues them in document order.
   const captioned = new Map<string, Attrs[]>()
-  const keyOf = (node: Readonly<CodeBlockNode>) => `${node.syntax ?? ''}\0${node.value}`
+  const keyOf = (node: ReadonlyNode<CodeBlockNode>) => `${node.syntax ?? ''}\0${node.value}`
   const collect = (value: unknown): void => {
     if (value === null || typeof value !== 'object') return
     if (Array.isArray(value)) {
@@ -633,7 +633,7 @@ export function createShikiExtensionFromHighlighter(highlight: ShikiHighlightCal
         },
       },
     ],
-    codeBlockRenderer(node: Readonly<CodeBlockNode>) {
+    codeBlockRenderer(node: ReadonlyNode<CodeBlockNode>) {
       const lang = node.syntax
       const content = fenceContent(node.value)
       const title = node.title === undefined ? undefined : plainText(node.title)

@@ -1,4 +1,5 @@
-import type { Attrs, Block, BlockExtensionNode, CodeBlockNode, ExtensionRenderHost } from '@markup-carve/carve'
+import { type Attrs, type Block, type BlockExtensionNode, type CodeBlockNode, type ExtensionRenderHost, type OutputNode } from '@markup-carve/carve'
+import { element, raw, text } from '@markup-carve/carve/extensions'
 import { divExtension } from './div-extension.js'
 import type { PressExtension } from './press-extension.js'
 
@@ -66,7 +67,7 @@ export function compareExtension(): PressExtension {
     }
   }
 
-  function render(node: BlockExtensionNode, host: ExtensionRenderHost): string {
+  function render(node: BlockExtensionNode, host: ExtensionRenderHost): OutputNode {
     const depth = host.blockDepth + 1
     const fences = node.children.filter((child): child is CodeBlockNode => child.type === 'code_block')
     const carve = fences.find((fence) => fence.syntax === 'carve')
@@ -74,7 +75,7 @@ export function compareExtension(): PressExtension {
 
     if (!carve || !html) {
       const attrs = host.attributes(withBaseClasses(node, 'carve-compare', 'carve-compare--malformed'), { block: true })
-      return `<div${attrs}>${host.blocks(node.children, depth)}</div>`
+      return element('div', attrs, [host.blocks(node.children, depth)])
     }
 
     const attrs = host.attributes(withBaseClasses(node, 'carve-compare'), { block: true })
@@ -82,32 +83,32 @@ export function compareExtension(): PressExtension {
     const group = `compare-${++counter}`
     const renderedId = host.nextId(`${group}-rendered`)
     const htmlId = host.nextId(`${group}-html`)
-    const source = `<div class="carve-compare__source">${host.blocks([carve as Block], depth)}</div>`
+    const source = element('div', [['class', 'carve-compare__source']], [host.blocks([carve as Block], depth)])
 
-    const tabs: string[] = []
-    const panes: string[] = []
+    const tabs: OutputNode[] = []
+    const panes: OutputNode[] = []
     if (!noRender) {
       warnIfExecutable(group, html.value)
       tabs.push(
-        `<input type="radio" name="${group}" id="${renderedId}" class="carve-compare__radio" checked>`,
-        `<label for="${renderedId}" class="carve-compare__label">Rendered</label>`,
+        element('input', [['type', 'radio'], ['name', group], ['id', renderedId], ['class', 'carve-compare__radio'], ['checked', true]]),
+        element('label', [['for', renderedId], ['class', 'carve-compare__label']], [text('Rendered')]),
       )
-      panes.push(`<div class="carve-compare__pane carve-compare__live">${html.value}</div>`)
+      panes.push(element('div', [['class', 'carve-compare__pane carve-compare__live']], [raw(html.value)]))
     }
     tabs.push(
-      `<input type="radio" name="${group}" id="${htmlId}" class="carve-compare__radio"${noRender ? ' checked' : ''}>`,
-      `<label for="${htmlId}" class="carve-compare__label">HTML</label>`,
+      element('input', [['type', 'radio'], ['name', group], ['id', htmlId], ['class', 'carve-compare__radio'], ...(noRender ? [['checked', true] as const] : [])]),
+      element('label', [['for', htmlId], ['class', 'carve-compare__label']], [text('HTML')]),
     )
-    panes.push(`<div class="carve-compare__pane">${host.blocks([html as Block], depth)}</div>`)
+    panes.push(element('div', [['class', 'carve-compare__pane']], [host.blocks([html as Block], depth)]))
 
-    return `<div${attrs}><div class="carve-compare__frame">${source}<div class="carve-compare__output">${tabs.join(
-      '',
-    )}${panes.join('')}</div></div></div>`
+    return element('div', attrs, [
+      element('div', [['class', 'carve-compare__frame']], [source, element('div', [['class', 'carve-compare__output']], [...tabs, ...panes])]),
+    ])
   }
 
   return {
     name: 'carve-press-compare',
-    ...divExtension('carve-press.compare', 'compare', render),
+    ...divExtension('carve-press.compare', 'compare', render, undefined, true),
     beginPage: () => {
       counter = 0
     },
