@@ -28,7 +28,7 @@ function registerEsmHooks(path: string): void {
   if (registered) return
   registered = true
   if (typeof nodeModule.registerHooks !== 'function') {
-    nodeModule.register(new URL('./config-loader-node20.js', import.meta.url), {
+    nodeModule.register(new URL('../dist/config-loader-node20.js', import.meta.url), {
       parentURL: import.meta.url,
     })
     return
