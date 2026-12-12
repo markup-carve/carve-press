@@ -13,7 +13,7 @@ CarvePress builds with the published Carve 0.2.1 engine and shows cleaner blog e
 ### Improvements
 
 - Blog and feed excerpts read a `summary` key or region (`%% #region summary` to `%% #endregion`), so a post keeps its teaser when it moves between Carve hosts (#137).
-- Pages and the playground use the published Carve 0.2.1 engine, including its latest 0.2 rendering rules (#141).
+- Pages and the playground use the published Carve 0.2.1 engine, including its latest 0.2 rendering rules (#141, #142).
 - Carve code fences use the published 0.2.1 grammar for highlighting (#136).
 
 **Full Changelog**: https://github.com/markup-carve/carve-press/compare/v0.2.0...v0.2.1
