@@ -303,7 +303,7 @@ function renderUntracked(page: Page, ctx: RenderContext): RenderedPage {
   rethrowPending()
   const failure = parsed.diagnostics.find(isIncludeFailure)
   if (failure !== undefined) throw includeError(page, failure, root)
-  const ast = parsed.document
+  const ast = parsed.tree
   for (const dependency of includeDependencies(ast)) {
     if (dependency.file === undefined || root === undefined) continue
     const path = resolvePath(root, dependency.file)

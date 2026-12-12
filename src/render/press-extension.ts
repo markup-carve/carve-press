@@ -1,14 +1,13 @@
 import { parse, renderWithDocumentTransforms } from '@markup-carve/carve'
 import type {
-  CodeBlockNode,
   DocumentNode,
-  DocumentTransform,
+  NamedDocumentTransform,
   ExtensionDefinition,
   ExtensionRenderer,
   RenderOptions,
 } from '@markup-carve/carve'
 
-export type CodeBlockRenderer = (node: Readonly<CodeBlockNode>, defaultHtml: string) => string | null | undefined
+export type CodeBlockRenderer = NonNullable<RenderOptions['codeBlockRenderer']>
 
 /**
  * One entry of the render stack: the 0.2 extension bundle (`extensions`,
@@ -20,7 +19,7 @@ export interface PressExtension {
   name?: string
   extensions?: readonly ExtensionDefinition[]
   renderers?: Readonly<Record<string, ExtensionRenderer>>
-  transforms?: readonly DocumentTransform[]
+  transforms?: readonly NamedDocumentTransform[]
   /** Only one is used: the last entry of the stack that sets one wins. */
   codeBlockRenderer?: CodeBlockRenderer
   /** Runs once per page before parsing; resets per-page counters. */
@@ -31,7 +30,7 @@ export interface PressExtension {
 
 export interface MergedStack {
   options: Pick<RenderOptions, 'extensions' | 'renderers' | 'codeBlockRenderer'>
-  transforms: DocumentTransform[]
+  transforms: NamedDocumentTransform[]
   beginPage: () => void
   prepare: (doc: DocumentNode) => void
   /** The render view of a parsed tree: every registered and stack transform applied to a copy. */
@@ -70,7 +69,7 @@ function guardDefinition(definition: ExtensionDefinition): ExtensionDefinition {
   return {
     ...definition,
     ...(definition.transform === undefined ? {} : { transform: guarded(definition.transform) }),
-    ...(definition.documentTransform === undefined ? {} : { documentTransform: guarded(definition.documentTransform) }),
+    ...(definition.documentTransform === undefined ? {} : { documentTransform: { ...definition.documentTransform, transform: guarded(definition.documentTransform.transform) } }),
   }
 }
 
@@ -86,7 +85,7 @@ function guardRenderer(renderer: ExtensionRenderer): ExtensionRenderer {
 export function mergeStack(stack: readonly PressExtension[]): MergedStack {
   const byName = new Map<string, ExtensionDefinition>()
   const renderers: Record<string, ExtensionRenderer> = {}
-  const transforms: DocumentTransform[] = []
+  const transforms: NamedDocumentTransform[] = []
   const begin: Array<() => void> = []
   const prepare: Array<(doc: DocumentNode) => void> = []
   let codeBlockRenderer: CodeBlockRenderer | undefined
@@ -117,9 +116,9 @@ export function mergeStack(stack: readonly PressExtension[]): MergedStack {
       const registered = [...byName.values()].flatMap((definition) =>
         definition.documentTransform === undefined ? [] : [definition.documentTransform],
       )
-      for (const fn of [...registered, ...transforms.map((entry) => entry.transform)]) {
+      for (const fn of [...registered, ...transforms]) {
         try {
-          out = fn(out)
+          if (fn.appliesTo?.(out) !== false) out = fn.transform(out)
         } catch {
           // The render reports a failed transform; the view skips it the same way.
         }

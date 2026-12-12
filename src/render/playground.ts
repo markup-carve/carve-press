@@ -10,7 +10,9 @@ import {
   type ExtensionRenderHost,
   type ExtensionRenderer,
   type InlineExtensionNode,
+  type OutputNode,
 } from '@markup-carve/carve'
+import { element, raw, text } from '@markup-carve/carve/extensions'
 import { fenceContent } from './fence.js'
 import type { PressExtension } from './press-extension.js'
 
@@ -75,8 +77,8 @@ function renderPlayground(
   node: BlockExtensionNode | InlineExtensionNode,
   host: ExtensionRenderHost,
   assets: PlaygroundAssetUrls,
-): string {
-  if (node.type !== 'block_extension') return ''
+): OutputNode {
+  if (node.type !== 'block_extension') return text('')
   const carve = node.slots?.['source']?.find(isCarveBlock)
   const source = carve === undefined ? FALLBACK_SAMPLE : fenceContent(carve.value)
   const sourceBlock: CodeBlockNode = carve ?? { type: 'code_block', value: `${source}\n`, syntax: 'carve' }
@@ -88,30 +90,32 @@ function renderPlayground(
   const astId = `${group}-ast`
   const attrs = host.attributes({ ...node, attrs: withPlaygroundAttrs(node.attrs, assets) }, { block: true })
 
-  const sourcePane = `<div class="carve-playground__source" data-carve-playground-source-view>${host.blocks(
-    [sourceBlock],
-    host.blockDepth + 1,
-  )}</div>`
-  const output = [
-    `<input type="radio" name="${group}" id="${renderedId}" class="carve-playground__radio" checked>`,
-    `<label for="${renderedId}" class="carve-playground__label">Rendered</label>`,
-    `<input type="radio" name="${group}" id="${htmlId}" class="carve-playground__radio">`,
-    `<label for="${htmlId}" class="carve-playground__label">HTML</label>`,
-    `<input type="radio" name="${group}" id="${astId}" class="carve-playground__radio">`,
-    `<label for="${astId}" class="carve-playground__label">AST</label>`,
-    `<div class="carve-playground__pane carve-playground__live" data-carve-playground-rendered>${rendered}</div>`,
-    `<div class="carve-playground__pane carve-playground__pane--html"><pre><code data-carve-playground-html>${host.escapeText(rendered)}\n</code></pre></div>`,
-    `<div class="carve-playground__pane carve-playground__pane--ast"><pre><code data-carve-playground-ast>${host.escapeText(ast)}\n</code></pre></div>`,
-  ].join('')
-
-  return `<carve-playground${attrs}><template data-carve-playground-source>${host.escapeText(
-    source,
-  )}</template>${sourcePane}<div class="carve-playground__output">${output}</div></carve-playground>`
+  const radio = (id: string, checked: boolean) => element('input', [
+    ['type', 'radio'], ['name', group], ['id', id], ['class', 'carve-playground__radio'],
+    ...(checked ? [['checked', true] as const] : []),
+  ])
+  const label = (id: string, value: string) => element('label', [['for', id], ['class', 'carve-playground__label']], [text(value)])
+  const codePane = (kind: string, attribute: string, value: string) => element('div', [['class', `carve-playground__pane carve-playground__pane--${kind}`]], [
+    element('pre', [], [element('code', [[attribute, true]], [text(`${value}\n`)])]),
+  ])
+  return element('carve-playground', attrs, [
+    raw('<template data-carve-playground-source>'), text(source), raw('</template>'),
+    element('div', [['class', 'carve-playground__source'], ['data-carve-playground-source-view', true]], [host.blocks([sourceBlock], host.blockDepth + 1)]),
+    element('div', [['class', 'carve-playground__output']], [
+      radio(renderedId, true), label(renderedId, 'Rendered'),
+      radio(htmlId, false), label(htmlId, 'HTML'),
+      radio(astId, false), label(astId, 'AST'),
+      element('div', [['class', 'carve-playground__pane carve-playground__live'], ['data-carve-playground-rendered', true]], [raw(rendered)]),
+      codePane('html', 'data-carve-playground-html', rendered),
+      codePane('ast', 'data-carve-playground-ast', ast),
+    ]),
+  ])
 }
 
 export function playgroundExtension(assets: PlaygroundAssetUrls = {}): PressExtension {
   const renderer: ExtensionRenderer = {
     version: '1',
+    trustedRaw: true,
     render: (node, host) => renderPlayground(node, host, assets),
   }
   return { name: 'carve-press-playground', extensions: [playgroundDefinition], renderers: { [PLAYGROUND]: renderer } }
