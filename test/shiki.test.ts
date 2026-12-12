@@ -429,10 +429,10 @@ describe('Shiki highlighter cache', () => {
   })
 })
 
-// Carve 0.2 has no `+` continuation marker. The published grammar must leave
-// both a marker-line `+` and an indented `+` as text.
+// Carve 0.2 uses a marker-line `+` as an attachment candidate only when its
+// list or quote host is valid. An indented `+` and invalid hosts stay text.
 describe('pinned carve grammar', () => {
-  it('leaves former continuation markers as text', async () => {
+  it('scopes valid plus attachment candidates and leaves invalid hosts as text', async () => {
     const { createHighlighter } = await import('shiki')
     const grammar = JSON.parse(
       readFileSync(
@@ -450,8 +450,10 @@ describe('pinned carve grammar', () => {
         .flatMap((part) => part.scopes.map((scope) => scope.scopeName))
     const marker = 'punctuation.definition.list.continuation.carve'
 
-    expect(plusScopes('- +\n  > quote\n')).not.toContain(marker)
+    expect(plusScopes('- +\n  > quote\n')).toContain(marker)
     expect(plusScopes('- item\n  +\n  > quote\n')).not.toContain(marker)
+    expect(plusScopes('>no space\n+\n')).not.toContain(marker)
+    expect(plusScopes('-\titem\n+\n')).not.toContain(marker)
     highlighter.dispose()
   })
 })
