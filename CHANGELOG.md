@@ -2,13 +2,21 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
+CarvePress builds with the published Carve 0.2.1 engine and shows cleaner blog excerpts.
+
 ### Fixes
 
-- A blog post without an `excerpt` shows its first paragraph in the blog index again. The old excerpt took the first block of the raw source with Markdown regexes, so a post that opened with a heading showed the heading, `=` headings kept their marker, and Carve inline syntax leaked into the text.
+- A blog post without an `excerpt` shows its first paragraph in the blog index again, without heading markers or Carve inline syntax leaking into the teaser (#137).
 
 ### Improvements
 
-- Blog and feed excerpts also read a `summary` key and a `summary` region (`%% #region summary` to `%% #endregion`), so a post keeps its teaser when it moves between Carve hosts.
+- Blog and feed excerpts read a `summary` key or region (`%% #region summary` to `%% #endregion`), so a post keeps its teaser when it moves between Carve hosts (#137).
+- Pages and the playground use the published Carve 0.2.1 engine, including its latest 0.2 rendering rules (#141).
+- Carve code fences use the published 0.2.1 grammar for highlighting (#136).
+
+**Full Changelog**: https://github.com/markup-carve/carve-press/compare/v0.2.0...v0.2.1
 
 ## [0.2.0] - 2026-12-04
 Sites build with the Carve 0.2 engine and its rules.
