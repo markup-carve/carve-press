@@ -18,15 +18,21 @@ function isProjectTypeScript(url: string): boolean {
 }
 
 export async function importConfig(path: string, href: string): Promise<unknown> {
-  if (path.endsWith('.ts')) registerEsmHooks(pathToFileURL(path).href)
+  if (path.endsWith('.ts')) registerEsmHooks(path)
   return import(href)
 }
 
-function registerEsmHooks(url: string): void {
+function registerEsmHooks(path: string): void {
+  const url = pathToFileURL(path).href
   esmUrls.add(url)
-  // Node 20 has no registerHooks and cannot load a `.ts` config either way.
-  if (registered || typeof nodeModule.registerHooks !== 'function') return
+  if (registered) return
   registered = true
+  if (typeof nodeModule.registerHooks !== 'function') {
+    nodeModule.register(new URL('./config-loader-node20.js', import.meta.url), {
+      parentURL: import.meta.url,
+    })
+    return
+  }
   nodeModule.registerHooks({
     resolve(specifier, context, nextResolve) {
       const result = nextResolve(specifier, context)

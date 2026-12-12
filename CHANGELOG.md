@@ -9,6 +9,7 @@ CarvePress builds with the published Carve 0.2.1 engine and shows cleaner blog e
 ### Fixes
 
 - A blog post without an `excerpt` shows its first paragraph in the blog index again, without heading markers or Carve inline syntax leaking into the teaser (#137).
+- A freshly initialized site builds on Node 20 with a TypeScript config, including a config that imports other project TypeScript files (#147).
 
 ### Improvements
 
