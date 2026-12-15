@@ -98,7 +98,7 @@ export default defineConfig({
   },
   substitutions: {
     minnode: '20',
-    enginever: { value: '0.2.1', format: 'code' },
+    enginever: { value: '0.2.2', format: 'code' },
   },
   redirects: {
     '/old-guide/': '/guide/getting-started',
