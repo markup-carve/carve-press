@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-15
+
+CarvePress 0.2.2 is built on Carve 0.2.2 and highlights Carve examples with carve-grammars 0.2.5.
+
+### Fixes
+
+- Carve code fences highlight arrows and dashes more accurately beside other operators and inside braced spans (#149).
+
+### Improvements
+
+- Pages and playground previews use Carve 0.2.2. Markdown imports preserve more list structure, notes, and indented code (#149).
+
+**Full Changelog**: https://github.com/markup-carve/carve-press/compare/v0.2.1...v0.2.2
+
 ## [0.2.1] - 2026-12-12
 
 CarvePress builds with the published Carve 0.2.1 engine and shows cleaner blog excerpts.
