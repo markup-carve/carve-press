@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-19
+
+CarvePress 0.2.3 is built on Carve 0.2.3, lets a site choose its lint rules, and reads frontmatter written under attribute lines.
+
+### Fixes
+
+- `carve-press import` no longer adds a second frontmatter block to an HTML page whose round-trip frontmatter starts with an attribute line, and warns when that frontmatter is in a format the build cannot read (#153).
+- The build reads frontmatter under attribute lines (`{#id}` above `---yaml`) as Carve does. A `---toml` block, or a fence right after the closing `---` that used to render an empty page, now fails with a message (#153).
+
+### Improvements
+
+- Pages and playground previews use Carve 0.2.3. Its eight style lint rules are off by default, so they no longer fail the build (#151).
+- `carve.lint.rules` turns lint rules on or off, and `carve.lint.platforms` runs the GitHub platform rules. A rule turned on fails the build at any severity (#152).
+
+**Full Changelog**: https://github.com/markup-carve/carve-press/compare/v0.2.2...v0.2.3
+
 ## [0.2.2] - 2026-12-15
 
 CarvePress 0.2.2 is built on Carve 0.2.2 and highlights Carve examples with carve-grammars 0.2.5.
