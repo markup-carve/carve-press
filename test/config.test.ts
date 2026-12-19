@@ -121,6 +121,11 @@ describe('resolveConfig', () => {
     expect(() => resolveConfig({ title: 'Carve', carve: { lint: { platforms } } })).toThrow(/carve\.lint: option platforms/)
   })
 
+  it.each([null, false, ['github']])('rejects carve.lint set to %j', (value) => {
+    const lint = value as unknown as { rules?: Record<string, 'on'> }
+    expect(() => resolveConfig({ title: 'Carve', carve: { lint } })).toThrow(/carve\.lint is an object/)
+  })
+
   it('refuses a platform rule turned on without its platform', () => {
     const lint = { rules: { 'platform-mention-token': 'on' as const } }
     expect(() => resolveConfig({ title: 'Carve', carve: { lint } })).toThrow(/runs only with carve\.lint\.platforms/)

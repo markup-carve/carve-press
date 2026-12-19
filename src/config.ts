@@ -335,6 +335,9 @@ function resolveProfile(profile: string | undefined): Profile | undefined {
 }
 
 function resolveLint(lintConfig: LintConfig | undefined): ResolvedLintConfig {
+  if (lintConfig !== undefined && (typeof lintConfig !== 'object' || lintConfig === null || Array.isArray(lintConfig))) {
+    throw new BuildError('config: carve.lint is an object with rules and platforms')
+  }
   const rules = lintConfig?.rules === undefined ? {} : lintConfig.rules
   if (typeof rules !== 'object' || rules === null || Array.isArray(rules)) {
     throw new BuildError('config: carve.lint.rules maps rule ids to "on" or "off"')
