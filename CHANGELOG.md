@@ -13,6 +13,7 @@ CarvePress 0.2.3 is built on Carve 0.2.3, lets a site choose its lint rules, and
 
 ### Improvements
 
+- Highlighting uses carve-grammars 0.2.9, which colors fence and div attribute blocks and follows Carve 0.2.3 (#155).
 - Pages and playground previews use Carve 0.2.3. Its eight style lint rules are off by default, so they no longer fail the build (#151).
 - `carve.lint.rules` turns lint rules on or off, and `carve.lint.platforms` runs the GitHub platform rules. A rule turned on fails the build at any severity (#152).
 
