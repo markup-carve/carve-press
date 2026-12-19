@@ -9,7 +9,7 @@ CarvePress 0.2.3 is built on Carve 0.2.3, lets a site choose its lint rules, and
 ### Fixes
 
 - `carve-press import` no longer adds a second frontmatter block to an HTML page whose round-trip frontmatter starts with an attribute line, and warns when that frontmatter is in a format the build cannot read (#153).
-- The build reads frontmatter under attribute lines (`{#id}` above `---yaml`), with a byte order mark or CRLF line endings, as Carve does. A `---toml` block and a fence directly after the closing `---`, which used to render an empty page, now fail with a message (#153).
+- The build reads frontmatter under attribute lines (`{#id}` above `---yaml`) as Carve does. A `---toml` block, or a fence right after the closing `---` that used to render an empty page, now fails with a message (#153).
 
 ### Improvements
 
