@@ -7,6 +7,7 @@ const RE_OPEN = /^---[ \t]*(\w*)\s*$/
 const RE_CLOSE = /^---\s*$/
 const RE_TYPED_OPEN = /^--- ?[A-Za-z0-9]+\s*$/
 const RE_ATTRIBUTE_START = /^[ \t]*\{/
+const RE_BODY_SUSPECT = /^\uFEFF?[ \t]*(?:---|\{)/
 /** Formats the YAML parser reads: YAML itself and JSON, which is YAML. */
 export const READABLE_FRONTMATTER = new Set(['', 'yaml', 'json'])
 
@@ -31,6 +32,22 @@ function openerLine(source: string, lines: string[]): number {
 }
 
 /**
+ * The body is rendered on its own, so a fence on its first line would open
+ * frontmatter there although the whole document reads it as text. Only the
+ * engine knows its opener grammar, so it decides when the line looks like one.
+ */
+function bodyOpensFrontmatter(source: string, lines: string[], close: number): boolean {
+  if (!RE_BODY_SUSPECT.test(lines[close + 1] ?? '')) return false
+  const leading = (tree: ReturnType<typeof parse>) => {
+    const node = tree.children[0]
+    return node?.type === 'frontmatter' && node.pos?.startLine === 1
+  }
+  if (!leading(parse(lines.slice(close + 1).join('\n')))) return false
+  const next = parse(source).children[1]
+  return !(next?.type === 'frontmatter' && next.pos?.startLine === close + 2)
+}
+
+/**
  * Split leading frontmatter off a Carve document.
  */
 export function splitFrontmatter(source: string, srcPath = '<input>'): FrontmatterSplit {
@@ -52,13 +69,12 @@ export function splitFrontmatter(source: string, srcPath = '<input>'): Frontmatt
     )
   }
 
-  // The body is rendered on its own, where a fence on its first line would open frontmatter and swallow the page.
-  if (close + 1 < lines.length && RE_OPEN.test(lines[close + 1]!)) {
+  if (bodyOpensFrontmatter(source, lines, close)) {
     throw new SourceError(
       srcPath,
       close + 2,
       1,
-      'frontmatter: a --- line directly after the closing --- would hide the page; put a blank line between them, or write a thematic break as ***',
+      'frontmatter: the line after the closing --- would open a second frontmatter block that hides the page; put a blank line between them',
     )
   }
   const format = (/^--- ?([A-Za-z0-9]*)/.exec(lines[open]!)?.[1] ?? '').toLowerCase()

@@ -76,15 +76,22 @@ describe('splitFrontmatter', () => {
 
   it.each([
     ['---\ntitle: T\n---\n---\n\n# H\n', 4],
-    ['{#a}\n---yaml\ntitle: T\n---\n---toml\nx\n---\n', 5],
+    ['  {#a}\n---yaml\ntitle: T\n---\n\uFEFF---\n\n# H\n', 5],
   ])('refuses a fence directly after the closer in %j', (src, line) => {
-    expect(() => splitFrontmatter(src, 'p.crv')).toThrow(/would hide the page/)
+    expect(() => splitFrontmatter(src, 'p.crv')).toThrow(/second frontmatter block that hides the page/)
     try {
       splitFrontmatter(src, 'p.crv')
     } catch (error) {
       expect((error as SourceError).line).toBe(line)
     }
   })
+
+  it.each(['---\ntitle: T\n---\n---  text\n\n# H\n', '---\ntitle: T\n---\n\n---toml\nx\n---\n# H\n'])(
+    'keeps a body whose first line the engine reads alike in %j',
+    (src) => {
+      expect(splitFrontmatter(src).data).toEqual({ title: 'T' })
+    },
+  )
 
   it.each(['---toml\ntitle = "T"\n---\n', '{#a}\n---toml\ntitle = "T"\n---\n'])(
     'names the format it cannot read in %j',
