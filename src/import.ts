@@ -173,11 +173,16 @@ function nodes(value: unknown, visit: (node: AnyNode) => void): void {
  * Findings CarvePress adds on top of the engine's own report. `dir` is the
  * page's directory as a URL path, for spelling a relative image root-relative.
  */
-function siteDiagnostics(carve: string, dir: string): { diagnostics: ImportDiagnostic[]; hasH1: boolean } {
+function siteDiagnostics(
+  carve: string,
+  dir: string,
+): { diagnostics: ImportDiagnostic[]; hasH1: boolean; hasFrontmatter: boolean } {
   const diagnostics: ImportDiagnostic[] = []
   let hasH1 = false
+  let hasFrontmatter = false
   nodes(parse(carve), (node) => {
     if (node.type === 'heading' && node.level === 1) hasH1 = true
+    if (node.type === 'frontmatter') hasFrontmatter = true
     if (node.type === 'image' && node.src !== undefined && isLocal(node.src) && !node.src.startsWith('/')) {
       const absolute = posix.normalize(posix.join(dir, node.src.split(/[?#]/)[0]!))
       diagnostics.push({
@@ -202,7 +207,7 @@ function siteDiagnostics(carve: string, dir: string): { diagnostics: ImportDiagn
       inOutput: true,
     })
   })
-  return { diagnostics, hasH1 }
+  return { diagnostics, hasH1, hasFrontmatter }
 }
 
 const DROPPED_CODES = new Set([
@@ -263,7 +268,8 @@ export function convertPage(
     title = content.title
   }
   const site = siteDiagnostics(carve, dir)
-  if (!site.hasH1 && title !== undefined && title !== '' && !carve.startsWith('---')) {
+  // Frontmatter recovered from a round-trip <template> can open with an attribute line, so ask the parser, not the first bytes.
+  if (!site.hasH1 && title !== undefined && title !== '' && !site.hasFrontmatter) {
     carve = `---yaml\n${stringify({ title }).trimEnd()}\n---\n\n${carve}`
     diagnostics.push({
       code: 'title-from-html-title',

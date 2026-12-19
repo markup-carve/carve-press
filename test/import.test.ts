@@ -59,6 +59,21 @@ describe('htmlContent', () => {
 })
 
 describe('convertPage', () => {
+  // A round-trip render keeps frontmatter in <template>, and the recovered block can open with an attribute line.
+  it.each([
+    '{#doc .x}\n---yaml\ntitle: Kept\n---',
+    '{#doc}\n---toml\ntitle = "Kept"\n---',
+    '---\ntitle: Kept\n---',
+    '---yaml\ntitle: Kept\n---',
+  ])('keeps recovered frontmatter %j without adding a second one', (frontmatter) => {
+    const html = `<title>Other</title><body><template data-carve-frontmatter>${frontmatter}</template>\n<p>Para.</p></body>`
+    const { carve, diagnostics } = convertPage(html, 'html')
+    expect(carve.match(/^---/gm)?.length).toBe(2)
+    expect(carve).toMatch(/title ?[:=] "?Kept/)
+    expect(carve).not.toContain('Other')
+    expect(diagnostics.map((d) => d.code)).not.toContain('title-from-html-title')
+  })
+
   it('flags a link that names a source file, at its line in the page', () => {
     const { diagnostics } = convertPage('# T\n\nSee [a](./a.md#x).\n', 'markdown')
     expect(diagnostics).toContainEqual(
