@@ -48,6 +48,10 @@ describe('splitFrontmatter', () => {
     ['{#a}\n---yaml\ntitle: T\n---\n\n# H\n', 5],
     ['{#a .b k=v}\n--- yaml\ntitle: T\n---\n# H\n', 5],
     ['{#a}\n{.b}\n---json\n{"title": "T"}\n---\n\n# H\n', 6],
+    ['{#a}\r\n---yaml\r\ntitle: T\r\n---\r\n\r\n# H\r\n', 5],
+    ['  {#a}\n---yaml\ntitle: T\n---\n\n# H\n', 5],
+    ['\uFEFF{#a}\n---yaml\ntitle: T\n---\n\n# H\n', 5],
+    ['\uFEFF---\ntitle: T\n---\n\n# H\n', 4],
   ])('reads frontmatter under attribute lines in %j', (src, bodyStartLine) => {
     const r = splitFrontmatter(src)
     expect(r.data).toEqual({ title: 'T' })
@@ -70,6 +74,18 @@ describe('splitFrontmatter', () => {
     }
   })
 
+  it.each([
+    ['---\ntitle: T\n---\n---\n\n# H\n', 4],
+    ['{#a}\n---yaml\ntitle: T\n---\n---toml\nx\n---\n', 5],
+  ])('refuses a fence directly after the closer in %j', (src, line) => {
+    expect(() => splitFrontmatter(src, 'p.crv')).toThrow(/would hide the page/)
+    try {
+      splitFrontmatter(src, 'p.crv')
+    } catch (error) {
+      expect((error as SourceError).line).toBe(line)
+    }
+  })
+
   it.each(['---toml\ntitle = "T"\n---\n', '{#a}\n---toml\ntitle = "T"\n---\n'])(
     'names the format it cannot read in %j',
     (src) => {
@@ -81,6 +97,10 @@ describe('splitFrontmatter', () => {
     const r = splitFrontmatter('# H\n\n---\n\ntext\n')
     expect(r.data).toEqual({})
     expect(r.bodyStartLine).toBe(1)
+  })
+
+  it('reads a CRLF block without carriage returns in the values', () => {
+    expect(splitFrontmatter('---\r\ntitle: T\r\n---\r\n').data).toEqual({ title: 'T' })
   })
 
   it('strips matching quotes from a value', () => {

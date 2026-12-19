@@ -5,7 +5,8 @@ import { LineCounter, parseDocument } from 'yaml'
 /** Mirrors the engine's frontmatter recognition so both agree on what is metadata. */
 const RE_OPEN = /^---[ \t]*(\w*)\s*$/
 const RE_CLOSE = /^---\s*$/
-const RE_TYPED_OPEN = /^--- ?[A-Za-z0-9]+[ \t]*$/
+const RE_TYPED_OPEN = /^--- ?[A-Za-z0-9]+\s*$/
+const RE_ATTRIBUTE_START = /^[ \t]*\{/
 /** Formats the YAML parser reads: YAML itself and JSON, which is YAML. */
 export const READABLE_FRONTMATTER = new Set(['', 'yaml', 'json'])
 
@@ -23,7 +24,7 @@ export interface FrontmatterSplit {
  */
 function openerLine(source: string, lines: string[]): number {
   if (RE_OPEN.test(lines[0]!)) return 0
-  if (!lines[0]!.startsWith('{')) return -1
+  if (!RE_ATTRIBUTE_START.test(lines[0]!)) return -1
   const first = parse(source).children[0]
   if (first?.type !== 'frontmatter' || first.pos === undefined || first.pos.startLine !== 1) return -1
   return lines.findIndex((line, i) => i < first.pos!.endLine && RE_TYPED_OPEN.test(line))
@@ -33,7 +34,8 @@ function openerLine(source: string, lines: string[]): number {
  * Split leading frontmatter off a Carve document.
  */
 export function splitFrontmatter(source: string, srcPath = '<input>'): FrontmatterSplit {
-  const lines = source.split('\n')
+  // The engine skips a byte order mark, so line 1 is matched without it.
+  const lines = source.replace(/^\uFEFF/, '').split('\n')
   const open = openerLine(source, lines)
   if (open === -1) {
     return { data: {}, body: source, bodyStartLine: 1 }
@@ -50,6 +52,15 @@ export function splitFrontmatter(source: string, srcPath = '<input>'): Frontmatt
     )
   }
 
+  // The body is rendered on its own, where a fence on its first line would open frontmatter and swallow the page.
+  if (close + 1 < lines.length && RE_OPEN.test(lines[close + 1]!)) {
+    throw new SourceError(
+      srcPath,
+      close + 2,
+      1,
+      'frontmatter: a --- line directly after the closing --- would hide the page; put a blank line between them, or write a thematic break as ***',
+    )
+  }
   const format = (/^--- ?([A-Za-z0-9]*)/.exec(lines[open]!)?.[1] ?? '').toLowerCase()
   if (!READABLE_FRONTMATTER.has(format)) {
     throw new SourceError(
@@ -59,7 +70,7 @@ export function splitFrontmatter(source: string, srcPath = '<input>'): Frontmatt
       `frontmatter: CarvePress reads YAML or JSON frontmatter, not ${format}; rewrite the block as ---yaml`,
     )
   }
-  const raw = lines.slice(open + 1, close).join('\n')
+  const raw = lines.slice(open + 1, close).map((line) => line.replace(/\r$/, '')).join('\n')
   let value: unknown
   try {
     const lineCounter = new LineCounter()
