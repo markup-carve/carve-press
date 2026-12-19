@@ -74,10 +74,29 @@ Generated sidebar groups use `generate: '/prefix/'`; hand-written groups use `it
 | `carve.profile` | `'full' | 'article' | 'comment' | 'minimal'` | `undefined` | `'full'` |
 | `carve.linkPolicy` | `LinkPolicyOptions` | `undefined` | `{ allowExternal: false }` |
 | `carve.preset` | `'minimal' | 'docs' | 'full'` | `'docs'` | `'full'` |
+| `carve.lint.rules` | `Record<string, 'on' | 'off'>` | `{}` | `{ 'table-column-arity': 'on' }` |
 | `shiki.langs` | `(string | LanguageRegistration)[]` | built-in list plus the Carve grammar and its `csv`/`tsv` grammars | `['tsx']` |
 | `shiki.themes.light` | `string` | `'github-light'` | `'github-light'` |
 | `shiki.themes.dark` | `string` | `'github-dark'` | `'github-dark'` |
 | `shiki.lineNumbers` | `boolean | number` | `false` | `true` |
+
+`carve.lint.rules` turns engine lint rules on or off for the lint pass that `build` and `check` run. Carve 0.2.3 turned eight style rules off by default (`block-opener-overindented`, `fence-closer-indented`, `figure-group-single-panel`, `heading-marker-mixed`, `list-item-block-overindented`, `plus-attach`, `slash-emphasis-across-lines`, `table-column-arity`). A rule set to `on` fails the build whenever it reports, hints included, because the site asked for it. A rule set to `off` no longer reports at all, so turning off a default rule such as `broken-crossref` lets that finding ship. An unknown rule id or a value other than `on` or `off` stops the build at config load.
+
+```ts "carve-press.config.ts"
+import { defineConfig } from '@markup-carve/carve-press'
+
+export default defineConfig({
+  title: 'Docs',
+  carve: {
+    lint: {
+      rules: {
+        'block-opener-overindented': 'on',
+        'heading-marker-mixed': 'on',
+      },
+    },
+  },
+})
+```
 
 `carve.linkPolicy` registers the `linkPolicy()` extension. Its `baseHost` defaults to the host of `hostname`, so with `allowExternal: false` a link to the site itself stays and a link to another host is written as its text. See [Upgrading to Carve 0.2](/guide/upgrading).
 

@@ -32,6 +32,14 @@ describe('checkSite', () => {
     await expect(checkSite({ root, config: { title: 'T', srcDir: '.' } })).rejects.toThrow(/broken-crossref/)
   })
 
+  it('fails on a style rule turned on in carve.lint.rules', async () => {
+    const root = await site('# Home\n\n|= a |= b |\n| c | d |\n\n:: t\n: d\n\n    > b\n')
+    await expect(checkSite({ root, config: { title: 'T', srcDir: '.' } })).resolves.toBeDefined()
+    await expect(
+      checkSite({ root, config: { title: 'T', srcDir: '.', carve: { lint: { rules: { 'block-opener-overindented': 'on' } } } } }),
+    ).rejects.toThrow(/index\.crv:9:5 block-opener-overindented/)
+  })
+
   it('fails on a dead internal link', async () => {
     const root = await site('# Home\n\n[gone](/nowhere)\n')
     await expect(checkSite({ root, config: { title: 'T', srcDir: '.' } })).rejects.toThrow(/dead internal link/)

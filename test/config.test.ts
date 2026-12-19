@@ -99,6 +99,22 @@ describe('resolveConfig', () => {
     )
   })
 
+  it('defaults carve.lint.rules to an empty map and keeps the given rules', () => {
+    expect(resolveConfig({ title: 'Carve' }).carve.lint.rules).toEqual({})
+    const c = resolveConfig({ title: 'Carve', carve: { lint: { rules: { 'table-column-arity': 'on' } } } })
+    expect(c.carve.lint.rules).toEqual({ 'table-column-arity': 'on' })
+  })
+
+  it('rejects an unknown lint rule id or setting at config time', () => {
+    expect(() => resolveConfig({ title: 'Carve', carve: { lint: { rules: { 'no-such-rule': 'on' } } } })).toThrow(
+      /carve\.lint\.rules: .*no-such-rule/,
+    )
+    const rules = { 'plus-attach': 'yes' } as unknown as Record<string, 'on'>
+    expect(() => resolveConfig({ title: 'Carve', carve: { lint: { rules } } })).toThrow(
+      /carve\.lint\.rules\["plus-attach"\] must be "on" or "off"/,
+    )
+  })
+
   it('rejects a 0.1 Profile object with a build error', () => {
     const profile = { getLinkPolicy: () => null } as unknown as string
     expect(() => resolveConfig({ title: 'Carve', carve: { profile } })).toThrow(/not a Profile object/)
