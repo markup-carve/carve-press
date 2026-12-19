@@ -3,6 +3,7 @@ import { basename, dirname, extname, posix, relative, resolve, sep } from 'node:
 import { parse, positionOf } from '@markup-carve/carve'
 import { importDocument, type ImportDiagnostic as EngineDiagnostic } from '@markup-carve/carve/import'
 import { stringify } from 'yaml'
+import { READABLE_FRONTMATTER } from './content/frontmatter.js'
 import { BuildError } from './errors.js'
 
 export type ImportFormat = 'markdown' | 'html'
@@ -179,10 +180,22 @@ function siteDiagnostics(
 ): { diagnostics: ImportDiagnostic[]; hasH1: boolean; hasFrontmatter: boolean } {
   const diagnostics: ImportDiagnostic[] = []
   let hasH1 = false
-  let hasFrontmatter = false
-  nodes(parse(carve), (node) => {
+  const tree = parse(carve)
+  // Only a leading block is page frontmatter; a later metadata block renders nothing and carries no title.
+  const leading = tree.children[0]
+  const hasFrontmatter = leading?.type === 'frontmatter'
+  if (hasFrontmatter && !READABLE_FRONTMATTER.has(leading.format.toLowerCase())) {
+    diagnostics.push({
+      code: 'frontmatter-format-unsupported',
+      severity: 'warning',
+      fidelity: 'degraded',
+      message: `the page keeps ${leading.format} frontmatter, which CarvePress cannot read; rewrite it as YAML`,
+      line: leading.pos?.startLine,
+      inOutput: true,
+    })
+  }
+  nodes(tree, (node) => {
     if (node.type === 'heading' && node.level === 1) hasH1 = true
-    if (node.type === 'frontmatter') hasFrontmatter = true
     if (node.type === 'image' && node.src !== undefined && isLocal(node.src) && !node.src.startsWith('/')) {
       const absolute = posix.normalize(posix.join(dir, node.src.split(/[?#]/)[0]!))
       diagnostics.push({

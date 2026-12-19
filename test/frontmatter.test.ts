@@ -43,6 +43,40 @@ describe('splitFrontmatter', () => {
     expect(render('---\ntitle: X\n\ntext\n')).toBe('')
   })
 
+  // C2-B-233: attribute lines from line 1 above a typed opener open the document frontmatter.
+  it.each([
+    ['{#a}\n---yaml\ntitle: T\n---\n\n# H\n', 5],
+    ['{#a .b k=v}\n--- yaml\ntitle: T\n---\n# H\n', 5],
+    ['{#a}\n{.b}\n---json\n{"title": "T"}\n---\n\n# H\n', 6],
+  ])('reads frontmatter under attribute lines in %j', (src, bodyStartLine) => {
+    const r = splitFrontmatter(src)
+    expect(r.data).toEqual({ title: 'T' })
+    expect(r.bodyStartLine).toBe(bodyStartLine)
+    expect(r.body.trim()).toBe('# H')
+  })
+
+  it('leaves attribute lines above a bare opener or a heading alone', () => {
+    for (const src of ['{#a}\n---\ntitle: T\n---\n', '{#a}\n# H\n']) {
+      expect(splitFrontmatter(src)).toEqual({ data: {}, body: src, bodyStartLine: 1 })
+    }
+  })
+
+  it('rejects an unclosed opener under attribute lines at the opener line', () => {
+    expect(() => splitFrontmatter('{#a}\n---yaml\ntitle: T\n', 'p.crv')).toThrow(/no closing ---/)
+    try {
+      splitFrontmatter('{#a}\n---yaml\ntitle: T\n', 'p.crv')
+    } catch (error) {
+      expect((error as SourceError).line).toBe(2)
+    }
+  })
+
+  it.each(['---toml\ntitle = "T"\n---\n', '{#a}\n---toml\ntitle = "T"\n---\n'])(
+    'names the format it cannot read in %j',
+    (src) => {
+      expect(() => splitFrontmatter(src, 'p.crv')).toThrow(/reads YAML or JSON frontmatter, not toml/)
+    },
+  )
+
   it('leaves a later thematic break alone', () => {
     const r = splitFrontmatter('# H\n\n---\n\ntext\n')
     expect(r.data).toEqual({})

@@ -74,6 +74,26 @@ describe('convertPage', () => {
     expect(diagnostics.map((d) => d.code)).not.toContain('title-from-html-title')
   })
 
+  it('warns about recovered frontmatter CarvePress cannot read', () => {
+    const html = '<title>Other</title><body><template data-carve-frontmatter>{#doc}\n---toml\ntitle = "T"\n---</template><p>x</p></body>'
+    const { carve, diagnostics } = convertPage(html, 'html')
+    expect(carve.startsWith('{#doc}\n---toml')).toBe(true)
+    expect(diagnostics).toContainEqual(
+      expect.objectContaining({ code: 'frontmatter-format-unsupported', severity: 'warning', line: 1 }),
+    )
+  })
+
+  it('builds an imported page whose recovered frontmatter has an attribute line', async () => {
+    const root = await mkdtemp(resolve(tmpdir(), 'cp-import-attr-'))
+    await mkdir(resolve(root, 'docs'))
+    const html = '<title>Other</title><body><template data-carve-frontmatter>{#doc .x}\n---yaml\ntitle: Kept\n---</template>\n<p>Para.</p></body>'
+    await writeFile(resolve(root, 'docs/index.crv'), convertPage(html, 'html').carve)
+    await buildSite({ root, config: { title: 'Site', srcDir: 'docs', outDir: 'dist', routeManifest: false } })
+    const page = await readFile(resolve(root, 'dist/index.html'), 'utf8')
+    expect(page).toContain('<title>Kept')
+    expect(page).toContain('<p>Para.</p>')
+  })
+
   it('flags a link that names a source file, at its line in the page', () => {
     const { diagnostics } = convertPage('# T\n\nSee [a](./a.md#x).\n', 'markdown')
     expect(diagnostics).toContainEqual(
