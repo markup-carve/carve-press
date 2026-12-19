@@ -7,7 +7,6 @@ const RE_OPEN = /^---[ \t]*(\w*)\s*$/
 const RE_CLOSE = /^---\s*$/
 const RE_TYPED_OPEN = /^--- ?[A-Za-z0-9]+\s*$/
 const RE_ATTRIBUTE_START = /^[ \t]*\{/
-const MAX_ATTRIBUTE_LINES = 64
 const RE_BODY_SUSPECT = /^\uFEFF?[ \t]*(?:---|\{)/
 /** Formats the YAML parser reads: YAML itself and JSON, which is YAML. */
 export const READABLE_FRONTMATTER = new Set(['', 'yaml', 'json'])
@@ -27,9 +26,10 @@ function probeEnd(lines: string[], from: number): number {
   return blank === -1 ? lines.length : blank
 }
 
-/** Rejoins probe lines with their line feeds, so a CRLF line keeps its ending. */
+/** Rejoins probe lines with the line feeds they had, so a CRLF line keeps its ending. */
 function probe(lines: string[], from: number, to: number): ReturnType<typeof parse> {
-  return parse(`${lines.slice(from, to).join('\n')}\n`)
+  const text = lines.slice(from, to).join('\n')
+  return parse(to < lines.length ? `${text}\n` : text)
 }
 
 function leadingFrontmatter(tree: ReturnType<typeof parse>): { endLine: number } | undefined {
@@ -47,7 +47,7 @@ function openerLine(lines: string[]): number {
   if (RE_OPEN.test(lines[0]!)) return 0
   if (!RE_ATTRIBUTE_START.test(lines[0]!)) return -1
   // Pending attributes end at a blank line, so the opener comes before one.
-  const opener = lines.findIndex((line, i) => RE_TYPED_OPEN.test(line) || line.trim() === '' || i > MAX_ATTRIBUTE_LINES)
+  const opener = lines.findIndex((line) => RE_TYPED_OPEN.test(line) || line.trim() === '')
   if (opener === -1 || !RE_TYPED_OPEN.test(lines[opener]!)) return -1
   return leadingFrontmatter(probe(lines, 0, probeEnd(lines, opener))) === undefined ? -1 : opener
 }

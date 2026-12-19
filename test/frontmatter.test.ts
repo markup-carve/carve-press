@@ -59,8 +59,12 @@ describe('splitFrontmatter', () => {
     expect(r.body.trim()).toBe('# H')
   })
 
+  it('reads frontmatter under a long run of attribute lines', () => {
+    expect(splitFrontmatter(`${'{.a}\n'.repeat(80)}---yaml\ntitle: T\n---\n# H\n`).data).toEqual({ title: 'T' })
+  })
+
   it('leaves attribute lines above a bare opener or a heading alone', () => {
-    for (const src of ['{#a}\n---\ntitle: T\n---\n', '{#a}\n# H\n']) {
+    for (const src of ['{#a}\n---\ntitle: T\n---\n', '{#a}\n# H\n', '{#a}\n---yaml\r']) {
       expect(splitFrontmatter(src)).toEqual({ data: {}, body: src, bodyStartLine: 1 })
     }
   })
@@ -86,7 +90,7 @@ describe('splitFrontmatter', () => {
     }
   })
 
-  it.each(['---\ntitle: T\n---\n---  text\n\n# H\n', '---\ntitle: T\n---\n\n---toml\nx\n---\n# H\n'])(
+  it.each(['---\ntitle: T\n---\n---  text\n\n# H\n', '---\ntitle: T\n---\n\n---toml\nx\n---\n# H\n', '---\ntitle: T\n---\n---\r'])(
     'keeps a body whose first line the engine reads alike in %j',
     (src) => {
       expect(splitFrontmatter(src).data).toEqual({ title: 'T' })
