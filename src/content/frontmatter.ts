@@ -46,8 +46,8 @@ function leadingFrontmatter(tree: ReturnType<typeof parse>): { endLine: number }
 function openerLine(lines: string[]): number {
   if (RE_OPEN.test(lines[0]!)) return 0
   if (!RE_ATTRIBUTE_START.test(lines[0]!)) return -1
-  // Pending attributes end at a blank line, so the opener comes before one.
-  const opener = lines.findIndex((line) => RE_TYPED_OPEN.test(line) || line.trim() === '')
+  // Attribute lines are single lines, so the opener is the first line after the run.
+  const opener = lines.findIndex((line) => !RE_ATTRIBUTE_START.test(line))
   if (opener === -1 || !RE_TYPED_OPEN.test(lines[opener]!)) return -1
   return leadingFrontmatter(probe(lines, 0, probeEnd(lines, opener))) === undefined ? -1 : opener
 }
@@ -61,9 +61,10 @@ function bodyOpensFrontmatter(lines: string[], close: number): boolean {
   const first = close + 1
   if (!RE_BODY_SUSPECT.test(lines[first] ?? '')) return false
   const opener = lines.findIndex((line, i) => i >= first && !RE_ATTRIBUTE_START.test(line.replace(/^\uFEFF/, '')))
-  const end = probeEnd(lines, opener === -1 ? first : opener)
-  if (leadingFrontmatter(probe(lines, first, end)) === undefined) return false
-  const next = probe(lines, 0, end).children[1]
+  if (opener === -1) return false
+  // Whether a line opens a block is decided by the lines up to it, so the probes stop at the opener.
+  if (leadingFrontmatter(probe(lines, first, opener + 1)) === undefined) return false
+  const next = probe(lines, 0, opener + 1).children[1]
   return !(next?.type === 'frontmatter' && next.pos?.startLine === first + 1)
 }
 
