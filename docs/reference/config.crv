@@ -37,7 +37,8 @@ This reference mirrors the exported TypeScript types from `src/config.ts`.
 |= Type |= Shape |
 | `HeadTag` | `[tag: string, attrs: Record<string, string>]` |
 | `CarvePreset` | `'minimal' | 'docs' | 'full'` |
-| `LintConfig` | `{ rules?: Record<string, LintRuleSetting> }`, set as `carve.lint` |
+| `LintConfig` | `{ rules?: Record<string, LintRuleSetting>; platforms?: LintPlatform[] }`, set as `carve.lint` |
+| `ResolvedLintConfig` | `{ rules: Record<string, LintRuleSetting>; platforms: LintPlatform[] }` |
 | `LintRuleSetting` | `'on' | 'off'` |
 | `ShikiLanguage` | `string | LanguageRegistration` |
 | `ShikiConfig` | `{ langs: ShikiLanguage[]; themes: { light: string; dark: string }; lineNumbers: boolean | number }` |

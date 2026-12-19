@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { lint, positionOf, type Diagnostic } from '@markup-carve/carve'
+import { lint, positionOf, type Diagnostic, type LintPlatform } from '@markup-carve/carve'
 import { fileSystemResolver } from '@markup-carve/carve/node'
 import type { NavItem, SidebarConfigGroup, SidebarItem, ThemeConfig } from './config.js'
 import type { Page } from './content/discover.js'
@@ -193,14 +193,17 @@ function readIncluded(root: string, file: string, cache: Map<string, Uint8Array 
  * fails the build at any severity, since the site asked for it. With an
  * include root, included files are linted too, at their own coordinates.
  */
-export function lintFailures(
-  pages: Page[],
-  includeRoot?: string,
-  siteRules: Readonly<Record<string, 'on' | 'off'>> = {},
-): string[] {
+export interface SiteLint {
+  rules?: Readonly<Record<string, 'on' | 'off'>>
+  platforms?: readonly LintPlatform[]
+}
+
+export function lintFailures(pages: Page[], includeRoot?: string, site: SiteLint = {}): string[] {
   const bad: string[] = []
   const included = new Map<string, Uint8Array | undefined>()
+  const siteRules = site.rules ?? {}
   const rules = { ...FATAL_RULES, ...siteRules }
+  const platforms = site.platforms ?? []
   const requested = new Set(Object.keys(siteRules).filter((rule) => siteRules[rule] === 'on'))
   for (const page of pages) {
     const includes =
@@ -210,7 +213,7 @@ export function lintFailures(
             resolver: fileSystemResolver(includeRoot),
             file: relative(includeRoot, page.srcPath).split(sep).join('/'),
           }
-    for (const diagnostic of lint(page.source, includes === undefined ? { rules } : { includes, rules })) {
+    for (const diagnostic of lint(page.source, includes === undefined ? { rules, platforms } : { includes, rules, platforms })) {
       const fatal = requested.has(diagnostic.code) || STILL_FATAL.has(diagnostic.code)
       if (diagnostic.severity === 'hint' && !fatal) continue
       // Without an include root nothing is expanded on purpose, as with the 0.1 engine.
@@ -239,12 +242,8 @@ export function lintFailures(
   return bad
 }
 
-export function validateCrossrefs(
-  pages: Page[],
-  includeRoot?: string,
-  siteRules: Readonly<Record<string, 'on' | 'off'>> = {},
-): void {
-  const bad = lintFailures(pages, includeRoot, siteRules)
+export function validateCrossrefs(pages: Page[], includeRoot?: string, site: SiteLint = {}): void {
+  const bad = lintFailures(pages, includeRoot, site)
   if (bad.length > 0) {
     throw new ValidationError(`${bad.length} lint failure(s)`, bad)
   }

@@ -58,6 +58,7 @@ export type {
   SearchConfig,
   CarvePreset,
   LintConfig,
+  ResolvedLintConfig,
   LintRuleSetting,
   ShikiConfig,
   ShikiLanguage,

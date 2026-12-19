@@ -184,7 +184,7 @@ describe('validateCrossrefs', () => {
   it('fails on a style rule only when the site turns it on', () => {
     const overindented = ':: t\n: d\n\n    > b\n'
     expect(() => validateCrossrefs([src(overindented)])).not.toThrow()
-    expect(() => validateCrossrefs([src(overindented)], undefined, { 'block-opener-overindented': 'on' })).toThrow(
+    expect(() => validateCrossrefs([src(overindented)], undefined, { rules: { 'block-opener-overindented': 'on' } })).toThrow(
       /a\.crv:4:5 block-opener-overindented/,
     )
   })
@@ -192,14 +192,20 @@ describe('validateCrossrefs', () => {
   it('fails on a hint-severity rule the site turns on', () => {
     const mixed = '# A\n\n= B\n'
     expect(() => validateCrossrefs([src(mixed)])).not.toThrow()
-    expect(() => validateCrossrefs([src(mixed)], undefined, { 'heading-marker-mixed': 'on' })).toThrow(
+    expect(() => validateCrossrefs([src(mixed)], undefined, { rules: { 'heading-marker-mixed': 'on' } })).toThrow(
       /heading-marker-mixed/,
     )
   })
 
+  it('runs platform rules only with their platform', () => {
+    const mention = 'See #123 and @alex.\n'
+    expect(() => validateCrossrefs([src(mention)])).not.toThrow()
+    expect(() => validateCrossrefs([src(mention)], undefined, { platforms: ['github'] })).toThrow(/platform-mention-token/)
+  })
+
   it('lets the site turn a default rule off', () => {
     const broken = '# Install\n\nSee </#missing>.\n'
-    expect(() => validateCrossrefs([src(broken)], undefined, { 'broken-crossref': 'off' })).not.toThrow()
+    expect(() => validateCrossrefs([src(broken)], undefined, { rules: { 'broken-crossref': 'off' } })).not.toThrow()
   })
 
   it('lints included files at their own coordinates', async () => {

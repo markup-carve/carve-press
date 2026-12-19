@@ -911,7 +911,7 @@ export async function buildSite(opts: {
   for (const prefix of Object.keys(expandedConfig.locales)) {
     validateNav(activeLocale(expandedConfig, prefix).themeConfig, routes)
   }
-  validateCrossrefs(pages, opts.root, config.carve.lint.rules)
+  validateCrossrefs(pages, opts.root, config.carve.lint)
   validateLinks(rendered, routes, config.ignoreDeadLinks, config.base)
   validateLinks([notFoundRendered], routes, config.ignoreDeadLinks, config.base)
   validatePageNavOverrides(

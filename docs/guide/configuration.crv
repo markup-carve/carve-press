@@ -75,12 +75,13 @@ Generated sidebar groups use `generate: '/prefix/'`; hand-written groups use `it
 | `carve.linkPolicy` | `LinkPolicyOptions` | `undefined` | `{ allowExternal: false }` |
 | `carve.preset` | `'minimal' | 'docs' | 'full'` | `'docs'` | `'full'` |
 | `carve.lint.rules` | `Record<string, 'on' | 'off'>` | `{}` | `{ 'table-column-arity': 'on' }` |
+| `carve.lint.platforms` | `LintPlatform[]` | `[]` | `['github']` |
 | `shiki.langs` | `(string | LanguageRegistration)[]` | built-in list plus the Carve grammar and its `csv`/`tsv` grammars | `['tsx']` |
 | `shiki.themes.light` | `string` | `'github-light'` | `'github-light'` |
 | `shiki.themes.dark` | `string` | `'github-dark'` | `'github-dark'` |
 | `shiki.lineNumbers` | `boolean | number` | `false` | `true` |
 
-`carve.lint.rules` turns engine lint rules on or off for the lint pass that `build` and `check` run. Carve 0.2.3 turned eight style rules off by default (`block-opener-overindented`, `fence-closer-indented`, `figure-group-single-panel`, `heading-marker-mixed`, `list-item-block-overindented`, `plus-attach`, `slash-emphasis-across-lines`, `table-column-arity`). A rule set to `on` fails the build whenever it reports, hints included, because the site asked for it. A rule set to `off` no longer reports at all, so turning off a default rule such as `broken-crossref` lets that finding ship. An unknown rule id or a value other than `on` or `off` stops the build at config load.
+`carve.lint.rules` turns engine lint rules on or off for the lint pass that `build` and `check` run. Carve 0.2.3 turned eight style rules off by default (`block-opener-overindented`, `fence-closer-indented`, `figure-group-single-panel`, `heading-marker-mixed`, `list-item-block-overindented`, `plus-attach`, `slash-emphasis-across-lines`, `table-column-arity`). A rule set to `on` fails the build whenever it reports, hints included, because the site asked for it. A rule set to `off` no longer reports at all, so turning off a default rule such as `broken-crossref` lets that finding ship. `carve.lint.platforms` runs the rules of a platform: `['github']` turns on `platform-issue-reference` and `platform-mention-token`, which flag text such as `#123` or `@name` that GitHub would turn into a link. A platform rule runs only with its platform, so turning one on without `platforms` is a config error. An unknown rule id, an unknown platform, or a rule value other than `on` or `off` stops the build at config load.
 
 ```ts "carve-press.config.ts"
 import { defineConfig } from '@markup-carve/carve-press'
