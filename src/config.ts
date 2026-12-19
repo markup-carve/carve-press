@@ -1,6 +1,6 @@
 import { statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { Profile } from '@markup-carve/carve'
+import { lint, type LintPlatform, type Profile } from '@markup-carve/carve'
 import type { LinkPolicyOptions } from '@markup-carve/carve/extensions'
 import type { PressExtension } from './render/press-extension.js'
 import type { LanguageRegistration } from 'shiki'
@@ -16,6 +16,19 @@ import type { Layout } from './layout/doc.js'
 
 export type HeadTag = [tag: string, attrs: Record<string, string>]
 export type CarvePreset = 'minimal' | 'docs' | 'full'
+export type LintRuleSetting = 'on' | 'off'
+
+export interface LintConfig {
+  /** Engine rule ids turned on or off for the build's lint pass. */
+  rules?: Record<string, LintRuleSetting>
+  /** Platforms whose rules run, such as `github` for `platform-issue-reference`. */
+  platforms?: LintPlatform[]
+}
+
+export interface ResolvedLintConfig {
+  rules: Record<string, LintRuleSetting>
+  platforms: LintPlatform[]
+}
 
 export interface NavItem {
   text: string
@@ -184,7 +197,13 @@ export interface CarvePressConfig {
   theme: ThemeAssetsConfig
   assets: AssetsConfig
   themeConfig: ThemeConfig
-  carve: { extensions: PressExtension[]; profile?: Profile; linkPolicy?: LinkPolicyOptions; preset: CarvePreset }
+  carve: {
+    extensions: PressExtension[]
+    profile?: Profile
+    linkPolicy?: LinkPolicyOptions
+    preset: CarvePreset
+    lint: ResolvedLintConfig
+  }
   shiki: ShikiConfig
   search: SearchConfig
   blog?: Required<BlogOptions>
@@ -208,7 +227,13 @@ export type UserConfig = Partial<
   theme?: Partial<ThemeAssetsConfig>
   assets?: Partial<AssetsConfig>
   themeConfig?: Partial<Omit<ThemeConfig, 'labels'>> & { labels?: Partial<ThemeLabels> }
-  carve?: { extensions?: PressExtension[]; profile?: string; linkPolicy?: LinkPolicyOptions; preset?: CarvePreset }
+  carve?: {
+    extensions?: PressExtension[]
+    profile?: string
+    linkPolicy?: LinkPolicyOptions
+    preset?: CarvePreset
+    lint?: LintConfig
+  }
   shiki?: Partial<Omit<ShikiConfig, 'themes'>> & { themes?: Partial<ShikiConfig['themes']> }
   search?: false | SearchIndexOptions
   blog?: BlogOptions
@@ -307,6 +332,39 @@ function resolveProfile(profile: string | undefined): Profile | undefined {
     ])
   }
   return name as Profile
+}
+
+function resolveLint(lintConfig: LintConfig | undefined): ResolvedLintConfig {
+  if (lintConfig !== undefined && (typeof lintConfig !== 'object' || lintConfig === null || Array.isArray(lintConfig))) {
+    throw new BuildError('config: carve.lint is an object with rules and platforms')
+  }
+  const rules = lintConfig?.rules === undefined ? {} : lintConfig.rules
+  if (typeof rules !== 'object' || rules === null || Array.isArray(rules)) {
+    throw new BuildError('config: carve.lint.rules maps rule ids to "on" or "off"')
+  }
+  for (const [rule, setting] of Object.entries(rules)) {
+    if (setting !== 'on' && setting !== 'off') {
+      throw new BuildError(`config: carve.lint.rules["${rule}"] must be "on" or "off"`)
+    }
+  }
+  const platforms = lintConfig?.platforms === undefined ? [] : lintConfig.platforms
+  if (!Array.isArray(platforms)) {
+    throw new BuildError('config: carve.lint.platforms is a list of platform names, such as ["github"]')
+  }
+  // The engine owns the rule and platform catalogs; one empty lint run rejects an unknown name before any page renders.
+  try {
+    lint('', { rules, platforms })
+  } catch (error) {
+    throw new BuildError(`config: carve.lint: ${(error as Error).message}`)
+  }
+  // The engine runs a platform rule only with its platform, so an `on` without one would silently do nothing.
+  const inert = Object.keys(rules).filter((rule) => rule.startsWith('platform-') && rules[rule] === 'on')
+  if (inert.length > 0 && platforms.length === 0) {
+    throw new BuildError(`config: carve.lint.rules turns on ${inert.join(', ')}, which runs only with carve.lint.platforms`, [
+      "add platforms: ['github'] to carve.lint",
+    ])
+  }
+  return { rules: { ...rules }, platforms: [...platforms] }
 }
 
 function normalizeRoute(route: string): string {
@@ -455,6 +513,7 @@ export function resolveConfig(user: UserConfig, root?: string): CarvePressConfig
       extensions: user.carve?.extensions ?? [],
       preset: user.carve?.preset ?? 'docs',
       profile: resolveProfile(user.carve?.profile),
+      lint: resolveLint(user.carve?.lint),
       ...(user.carve?.linkPolicy === undefined ? {} : { linkPolicy: user.carve.linkPolicy }),
     },
     shiki: {

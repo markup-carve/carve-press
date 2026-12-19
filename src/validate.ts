@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { lint, positionOf, type Diagnostic } from '@markup-carve/carve'
+import { lint, positionOf, type Diagnostic, type LintPlatform } from '@markup-carve/carve'
 import { fileSystemResolver } from '@markup-carve/carve/node'
 import type { NavItem, SidebarConfigGroup, SidebarItem, ThemeConfig } from './config.js'
 import type { Page } from './content/discover.js'
@@ -189,12 +189,22 @@ function readIncluded(root: string, file: string, cache: Map<string, Uint8Array 
  * reference. Those are exactly the silent degradations a docs build must not
  * ship, so a warning is fatal here. Hints (a non-canonical spelling) are
  * skipped, and a deprecated spelling that still renders as written is printed
- * but does not fail the build. With an include root, included files are
- * linted too, at their own coordinates.
+ * but does not fail the build. A rule the site turns on in `carve.lint.rules`
+ * fails the build at any severity, since the site asked for it. With an
+ * include root, included files are linted too, at their own coordinates.
  */
-export function lintFailures(pages: Page[], includeRoot?: string): string[] {
+export interface SiteLint {
+  rules?: Readonly<Record<string, 'on' | 'off'>>
+  platforms?: readonly LintPlatform[]
+}
+
+export function lintFailures(pages: Page[], includeRoot?: string, site: SiteLint = {}): string[] {
   const bad: string[] = []
   const included = new Map<string, Uint8Array | undefined>()
+  const siteRules = site.rules ?? {}
+  const rules = { ...FATAL_RULES, ...siteRules }
+  const platforms = site.platforms ?? []
+  const requested = new Set(Object.keys(siteRules).filter((rule) => siteRules[rule] === 'on'))
   for (const page of pages) {
     const includes =
       includeRoot === undefined
@@ -203,8 +213,9 @@ export function lintFailures(pages: Page[], includeRoot?: string): string[] {
             resolver: fileSystemResolver(includeRoot),
             file: relative(includeRoot, page.srcPath).split(sep).join('/'),
           }
-    for (const diagnostic of lint(page.source, includes === undefined ? { rules: FATAL_RULES } : { includes, rules: FATAL_RULES })) {
-      if (diagnostic.severity === 'hint') continue
+    for (const diagnostic of lint(page.source, includes === undefined ? { rules, platforms } : { includes, rules, platforms })) {
+      const fatal = requested.has(diagnostic.code) || STILL_FATAL.has(diagnostic.code)
+      if (diagnostic.severity === 'hint' && !fatal) continue
       // Without an include root nothing is expanded on purpose, as with the 0.1 engine.
       if (includes === undefined && diagnostic.code === 'include-no-resolver') continue
       let entry: string
@@ -221,7 +232,7 @@ export function lintFailures(pages: Page[], includeRoot?: string): string[] {
         const line = bodyLine + page.bodyStartLine - 1
         entry = `${page.relPath}:${line}:${column} ${diagnostic.code} - ${diagnostic.message}`
       }
-      if (diagnostic.code.startsWith('deprecated-') && !STILL_FATAL.has(diagnostic.code)) {
+      if (diagnostic.code.startsWith('deprecated-') && !fatal) {
         console.warn(`carve-press: ${entry}`)
         continue
       }
@@ -231,8 +242,8 @@ export function lintFailures(pages: Page[], includeRoot?: string): string[] {
   return bad
 }
 
-export function validateCrossrefs(pages: Page[], includeRoot?: string): void {
-  const bad = lintFailures(pages, includeRoot)
+export function validateCrossrefs(pages: Page[], includeRoot?: string, site: SiteLint = {}): void {
+  const bad = lintFailures(pages, includeRoot, site)
   if (bad.length > 0) {
     throw new ValidationError(`${bad.length} lint failure(s)`, bad)
   }

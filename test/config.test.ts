@@ -99,6 +99,41 @@ describe('resolveConfig', () => {
     )
   })
 
+  it('defaults carve.lint.rules to an empty map and keeps the given rules', () => {
+    expect(resolveConfig({ title: 'Carve' }).carve.lint).toEqual({ rules: {}, platforms: [] })
+    const c = resolveConfig({ title: 'Carve', carve: { lint: { rules: { 'table-column-arity': 'on' } } } })
+    expect(c.carve.lint.rules).toEqual({ 'table-column-arity': 'on' })
+  })
+
+  it('rejects an unknown lint rule id or setting at config time', () => {
+    expect(() => resolveConfig({ title: 'Carve', carve: { lint: { rules: { 'no-such-rule': 'on' } } } })).toThrow(
+      /carve\.lint: .*no-such-rule/,
+    )
+    const rules = { 'plus-attach': 'yes' } as unknown as Record<string, 'on'>
+    expect(() => resolveConfig({ title: 'Carve', carve: { lint: { rules } } })).toThrow(
+      /carve\.lint\.rules\["plus-attach"\] must be "on" or "off"/,
+    )
+    const nullRules = null as unknown as Record<string, 'on'>
+    expect(() => resolveConfig({ title: 'Carve', carve: { lint: { rules: nullRules } } })).toThrow(
+      /carve\.lint\.rules maps rule ids/,
+    )
+    const platforms = ['gitlab'] as unknown as ['github']
+    expect(() => resolveConfig({ title: 'Carve', carve: { lint: { platforms } } })).toThrow(/carve\.lint: option platforms/)
+  })
+
+  it.each([null, false, ['github']])('rejects carve.lint set to %j', (value) => {
+    const lint = value as unknown as { rules?: Record<string, 'on'> }
+    expect(() => resolveConfig({ title: 'Carve', carve: { lint } })).toThrow(/carve\.lint is an object/)
+  })
+
+  it('refuses a platform rule turned on without its platform', () => {
+    const lint = { rules: { 'platform-mention-token': 'on' as const } }
+    expect(() => resolveConfig({ title: 'Carve', carve: { lint } })).toThrow(/runs only with carve\.lint\.platforms/)
+    expect(resolveConfig({ title: 'Carve', carve: { lint: { ...lint, platforms: ['github'] } } }).carve.lint.platforms).toEqual([
+      'github',
+    ])
+  })
+
   it('rejects a 0.1 Profile object with a build error', () => {
     const profile = { getLinkPolicy: () => null } as unknown as string
     expect(() => resolveConfig({ title: 'Carve', carve: { profile } })).toThrow(/not a Profile object/)

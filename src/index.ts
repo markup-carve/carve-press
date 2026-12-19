@@ -57,6 +57,9 @@ export type {
   SiteExtension,
   SearchConfig,
   CarvePreset,
+  LintConfig,
+  ResolvedLintConfig,
+  LintRuleSetting,
   ShikiConfig,
   ShikiLanguage,
 } from './config.js'
