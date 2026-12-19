@@ -7,6 +7,7 @@ const RE_OPEN = /^---[ \t]*(\w*)\s*$/
 const RE_CLOSE = /^---\s*$/
 const RE_TYPED_OPEN = /^--- ?[A-Za-z0-9]+\s*$/
 const RE_ATTRIBUTE_START = /^[ \t]*\{/
+const MAX_ATTRIBUTE_LINES = 64
 const RE_BODY_SUSPECT = /^\uFEFF?[ \t]*(?:---|\{)/
 /** Formats the YAML parser reads: YAML itself and JSON, which is YAML. */
 export const READABLE_FRONTMATTER = new Set(['', 'yaml', 'json'])
@@ -18,17 +19,37 @@ export interface FrontmatterSplit {
   bodyStartLine: number
 }
 
+/** Lines `from` through the next closing `---` (or to the first blank line when none closes), for a bounded engine probe. */
+function probeEnd(lines: string[], from: number): number {
+  const close = lines.findIndex((line, i) => i > from && RE_CLOSE.test(line))
+  if (close !== -1) return close + 1
+  const blank = lines.findIndex((line, i) => i > from && line.trim() === '')
+  return blank === -1 ? lines.length : blank
+}
+
+/** Rejoins probe lines with their line feeds, so a CRLF line keeps its ending. */
+function probe(lines: string[], from: number, to: number): ReturnType<typeof parse> {
+  return parse(`${lines.slice(from, to).join('\n')}\n`)
+}
+
+function leadingFrontmatter(tree: ReturnType<typeof parse>): { endLine: number } | undefined {
+  const node = tree.children[0]
+  return node?.type === 'frontmatter' && node.pos?.startLine === 1 ? { endLine: node.pos.endLine } : undefined
+}
+
 /**
  * 0-based line of the frontmatter opener, or -1. Attribute lines from line 1
  * may stand above a typed opener (C2-B-233); that rare shape is left to the
- * engine rather than mirrored, since attribute syntax is the engine's.
+ * engine rather than mirrored, since attribute syntax is the engine's. The
+ * engine sees only those lines through the closer, never the whole page.
  */
-function openerLine(source: string, lines: string[]): number {
+function openerLine(lines: string[]): number {
   if (RE_OPEN.test(lines[0]!)) return 0
   if (!RE_ATTRIBUTE_START.test(lines[0]!)) return -1
-  const first = parse(source).children[0]
-  if (first?.type !== 'frontmatter' || first.pos === undefined || first.pos.startLine !== 1) return -1
-  return lines.findIndex((line, i) => i < first.pos!.endLine && RE_TYPED_OPEN.test(line))
+  // Pending attributes end at a blank line, so the opener comes before one.
+  const opener = lines.findIndex((line, i) => RE_TYPED_OPEN.test(line) || line.trim() === '' || i > MAX_ATTRIBUTE_LINES)
+  if (opener === -1 || !RE_TYPED_OPEN.test(lines[opener]!)) return -1
+  return leadingFrontmatter(probe(lines, 0, probeEnd(lines, opener))) === undefined ? -1 : opener
 }
 
 /**
@@ -36,15 +57,14 @@ function openerLine(source: string, lines: string[]): number {
  * frontmatter there although the whole document reads it as text. Only the
  * engine knows its opener grammar, so it decides when the line looks like one.
  */
-function bodyOpensFrontmatter(source: string, lines: string[], close: number): boolean {
-  if (!RE_BODY_SUSPECT.test(lines[close + 1] ?? '')) return false
-  const leading = (tree: ReturnType<typeof parse>) => {
-    const node = tree.children[0]
-    return node?.type === 'frontmatter' && node.pos?.startLine === 1
-  }
-  if (!leading(parse(lines.slice(close + 1).join('\n')))) return false
-  const next = parse(source).children[1]
-  return !(next?.type === 'frontmatter' && next.pos?.startLine === close + 2)
+function bodyOpensFrontmatter(lines: string[], close: number): boolean {
+  const first = close + 1
+  if (!RE_BODY_SUSPECT.test(lines[first] ?? '')) return false
+  const opener = lines.findIndex((line, i) => i >= first && !RE_ATTRIBUTE_START.test(line.replace(/^\uFEFF/, '')))
+  const end = probeEnd(lines, opener === -1 ? first : opener)
+  if (leadingFrontmatter(probe(lines, first, end)) === undefined) return false
+  const next = probe(lines, 0, end).children[1]
+  return !(next?.type === 'frontmatter' && next.pos?.startLine === first + 1)
 }
 
 /**
@@ -53,7 +73,7 @@ function bodyOpensFrontmatter(source: string, lines: string[], close: number): b
 export function splitFrontmatter(source: string, srcPath = '<input>'): FrontmatterSplit {
   // The engine skips a byte order mark, so line 1 is matched without it.
   const lines = source.replace(/^\uFEFF/, '').split('\n')
-  const open = openerLine(source, lines)
+  const open = openerLine(lines)
   if (open === -1) {
     return { data: {}, body: source, bodyStartLine: 1 }
   }
@@ -69,7 +89,7 @@ export function splitFrontmatter(source: string, srcPath = '<input>'): Frontmatt
     )
   }
 
-  if (bodyOpensFrontmatter(source, lines, close)) {
+  if (bodyOpensFrontmatter(lines, close)) {
     throw new SourceError(
       srcPath,
       close + 2,
