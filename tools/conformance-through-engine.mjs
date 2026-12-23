@@ -5,7 +5,7 @@
  *
  *   node tools/conformance-through-engine.mjs <engine-entry> <conformance-dir> [--list] [--baseline=<file>]
  *
- * The 0.2 corpus is `spec/0.2/conformance/` (examples.json, clause-cases.json),
+ * The 0.2 corpus is `spec/0.2/conformance/` (examples.json, clause-cases/),
  * not the 0.1 `tests/corpus` directory. A case runs when it renders HTML and
  * its options are plain data: a case whose options are host code (extensions,
  * renderers, a code block renderer, social resolvers) or that needs a `host`
@@ -14,7 +14,7 @@
  * Prints `key=value` lines for the workflow to read; exits 1 when a case that is
  * not in the baseline diverges, and warns for a recorded id that now passes.
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -31,7 +31,13 @@ if (enginePath === undefined || dir === undefined) {
 const engine = await import(pathToFileURL(resolve(enginePath)).href)
 const read = (name) => JSON.parse(readFileSync(resolve(dir, name), 'utf8'))
 const examples = read('examples.json').examples
-const clauseCases = read('clause-cases.json').cases
+// One file per lead clause; specifications up to 0.2.3 hold one clause-cases.json.
+const split = resolve(dir, 'clause-cases')
+const splitFiles = existsSync(split) ? readdirSync(split).filter((name) => name.endsWith('.json')) : []
+const clauseFiles = splitFiles.length ? splitFiles.map((name) => `clause-cases/${name}`) : ['clause-cases.json']
+const clauseCases = clauseFiles
+  .flatMap((name) => read(name).cases)
+  .sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3)))
 
 const HOST_CODE = new Set(['extensions', 'renderers', 'codeBlockRenderer', 'social', 'includes'])
 
