@@ -33,10 +33,11 @@ const read = (name) => JSON.parse(readFileSync(resolve(dir, name), 'utf8'))
 const examples = read('examples.json').examples
 // One file per lead clause; specifications up to 0.2.3 hold one clause-cases.json.
 const split = resolve(dir, 'clause-cases')
-const clauseFiles = existsSync(split)
-  ? readdirSync(split).filter((name) => name.endsWith('.json')).map((name) => `clause-cases/${name}`)
-  : ['clause-cases.json']
-const clauseCases = clauseFiles.flatMap((name) => read(name).cases)
+const splitFiles = existsSync(split) ? readdirSync(split).filter((name) => name.endsWith('.json')) : []
+const clauseFiles = splitFiles.length ? splitFiles.map((name) => `clause-cases/${name}`) : ['clause-cases.json']
+const clauseCases = clauseFiles
+  .flatMap((name) => read(name).cases)
+  .sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3)))
 
 const HOST_CODE = new Set(['extensions', 'renderers', 'codeBlockRenderer', 'social', 'includes'])
 
