@@ -2,7 +2,7 @@
 
 [![CI](https://img.shields.io/github/actions/workflow/status/markup-carve/carve-press/ci.yml?branch=main&label=CI)](https://github.com/markup-carve/carve-press/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@markup-carve/carve-press)](https://www.npmjs.com/package/@markup-carve/carve-press)
-[![License](https://img.shields.io/github/license/markup-carve/carve-press)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 CarvePress is a static site generator for the [Carve](https://github.com/markup-carve/carve) markup language. It discovers `.crv` pages, expands includes, renders through carve-js with a Shiki extension stack, validates links and cross-references at build time, and writes static HTML.
 
