@@ -195,6 +195,47 @@ function highlighterCacheKey(opts: ShikiOptions): string {
   })
 }
 
+/**
+ * Per pass over a line, of which Shiki makes several, in wall-clock time. Shiki's own 500 ms can pass on a busy machine, and the rest of the
+ * line then loses its colors. A limit has to stay, so that no grammar can hold up a build forever.
+ */
+const LINE_TIME_LIMIT_MS = 10_000
+
+const cutShort = new Set<string>()
+
+/** The languages of code that reached the time limit since the last call. */
+export function takeCutShort(): string[] {
+  const langs = [...cutShort]
+  cutShort.clear()
+  return langs
+}
+
+/** Shiki drops the grammar's word that it stopped early and sets no limit where it reads scopes, so both happen at the grammar itself. */
+function reportCutShort(highlighter: Highlighter): Highlighter {
+  for (const grammar of new Set(highlighter.getLoadedLanguages().map((lang) => highlighter.getLanguage(lang)))) {
+    const report = <T extends { stoppedEarly: boolean }>(result: T): T => {
+      if (result.stoppedEarly) cutShort.add(grammar.name)
+      return result
+    }
+    const tokenize = grammar.tokenizeLine2.bind(grammar)
+    grammar.tokenizeLine2 = (...args) => report(tokenize(...args))
+    const readScopes = grammar.tokenizeLine.bind(grammar)
+    grammar.tokenizeLine = (line, state, limit = LINE_TIME_LIMIT_MS) => {
+      const result = report(readScopes(line, state, limit))
+      if (!result.stoppedEarly) return result
+      // Shiki fails where these tokens end before the line or across the colored ones; single characters always fit.
+      let next = 0
+      const tokens = Array.from({ length: line.length }, (_, at) => {
+        while (next < result.tokens.length && result.tokens[next]!.endIndex <= at) next += 1
+        // The part that was not read has no scopes, so a comment there does not count as a string.
+        return { startIndex: at, endIndex: at + 1, scopes: result.tokens[next]?.scopes ?? [] }
+      })
+      return { ...result, tokens }
+    }
+  }
+  return highlighter
+}
+
 function getCachedHighlighter(opts: ShikiOptions): Promise<Highlighter> {
   const key = highlighterCacheKey(opts)
   const cached = highlighterCache.get(key)
@@ -206,7 +247,7 @@ function getCachedHighlighter(opts: ShikiOptions): Promise<Highlighter> {
       opts.themes.light === 'github-light' ? sharedLightTheme : opts.themes.light,
       opts.themes.dark === 'github-dark' ? sharedDarkTheme : opts.themes.dark,
     ],
-  }).catch((error: unknown) => {
+  }).then(reportCutShort).catch((error: unknown) => {
     highlighterCache.delete(key)
     throw error
   })
@@ -652,6 +693,7 @@ export async function createShikiHighlighter(opts: ShikiOptions): Promise<ShikiH
       lang,
       themes: { light: opts.themes.light, dark: opts.themes.dark },
       defaultColor: 'light',
+      tokenizeTimeLimit: LINE_TIME_LIMIT_MS,
       // The scopes tell a string from a comment; they cost a second tokenization.
       ...(content.includes('[!code') ? { includeExplanation: 'scopeName' as const } : {}),
       transformers: [

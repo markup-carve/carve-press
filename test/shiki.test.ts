@@ -55,6 +55,25 @@ describe('createShikiExtension', () => {
     expect(html).toMatch(/color:#57606a;font-style:italic;--shiki-dark:#8b949e;[^"]*"> Listing/i)
   })
 
+  it('leaves a notation comment out of the copied code when the scope pass is cut short before it', async () => {
+    const options = { langs: ['js'], themes: { light: 'github-light', dark: 'github-dark' } }
+    const source = '```js\nconst a = "b"; // [!code ++]\n```\n'
+    const copied = (html: string) => /<template[^>]*>([^<]*)</.exec(html)![1]
+    const extension = await createShikiExtension(options)
+    const whole = copied(renderWithStack(source, [extension]))
+    expect(whole).not.toContain('[!code')
+    // Cut at each of the first looks at the clock, which the scope pass takes.
+    for (let look = 2; look <= 20; look += 1) {
+      let looks = 0
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => ((looks += 1) < look ? 0 : 20_000))
+      try {
+        expect(copied(renderWithStack(source, [extension]))).toBe(whole)
+      } finally {
+        clock.mockRestore()
+      }
+    }
+  })
+
   it('honors a language added through config', async () => {
     const config = resolveConfig({
       title: 'Carve',

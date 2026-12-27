@@ -271,6 +271,7 @@ export class PersistentRenderCache implements RenderCache {
     }
     const rendered = render()
     this.stats.rendered += 1
+    if (rendered.isCutShort === true) return rendered
     const { page: _page, ...stored } = rendered
     this.next[key] = {
       route: page.route,
