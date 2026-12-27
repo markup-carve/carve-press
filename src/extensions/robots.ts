@@ -46,12 +46,14 @@ export function robots(opts: RobotsOptions = {}): SiteExtension {
       })
       bus.on(
         'buildCompleted',
-        async ({ outDir }) => {
+        async ({ outDir, outputs }) => {
           if (config === undefined) return
           const outPath = resolve(outDir, 'robots.txt')
-          if (await exists(outPath)) return
+          if (outputs?.has(outPath)) return
+          if ((await exists(outPath)) && !(await outputs?.isUnchanged(outPath))) return
           await mkdir(dirname(outPath), { recursive: true })
           await writeFile(outPath, body(config, sitemapFile), 'utf8')
+          outputs?.add(outPath)
         },
         'robots',
       )

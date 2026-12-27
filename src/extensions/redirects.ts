@@ -175,15 +175,18 @@ export function redirects(entries: Record<string, string>): SiteExtension {
       )
       bus.on(
         'buildCompleted',
-        async ({ outDir }) => {
+        async ({ outDir, outputs }) => {
           if (config === undefined) return
           if (collected.length === 0) return
           for (const { source, target } of stubs) {
             const outPath = resolve(outDir, outPathForRoute(source, config.cleanUrls))
             await mkdir(dirname(outPath), { recursive: true })
             await writeFile(outPath, html(source, target, config), 'utf8')
+            outputs?.add(outPath)
           }
-          await writeFile(resolve(outDir, '_redirects'), `${hostLines.join('\n')}\n`, 'utf8')
+          const hostFile = resolve(outDir, '_redirects')
+          await writeFile(hostFile, `${hostLines.join('\n')}\n`, 'utf8')
+          outputs?.add(hostFile)
         },
         'redirects',
       )

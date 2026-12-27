@@ -102,6 +102,10 @@ async function commandBuild(root: string, argv: string[]): Promise<void> {
     const saveError = await renderCache.save()
     if (saveError !== undefined) console.warn(`carve-press: could not write the build cache: ${saveError.message}`)
   }
+  if (result.outputListError !== undefined) {
+    console.warn(`carve-press: could not store the list of written files: ${result.outputListError.message}`)
+  }
+  for (const file of result.removed) console.log(`carve-press: removed ${file}, which an earlier build wrote`)
   const work =
     renderCache === undefined || result.renderCacheBlocked !== undefined
       ? ''

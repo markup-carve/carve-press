@@ -85,7 +85,7 @@ export function feed(opts: Required<FeedOptions>): SiteExtension {
       })
       bus.on(
         'buildCompleted',
-        async ({ rendered, outDir }) => {
+        async ({ rendered, outDir, outputs }) => {
           if (config === undefined || config.feed === false) return
           const siteConfig = config
           const prefixes = localePrefixes(siteConfig)
@@ -109,6 +109,7 @@ export function feed(opts: Required<FeedOptions>): SiteExtension {
             const outPath = resolve(outDir, prefix.replace(/^\//, ''), opts.filename)
             await mkdir(dirname(outPath), { recursive: true })
             await writeFile(outPath, xml, 'utf8')
+            outputs?.add(outPath)
           }
         },
         'feed',

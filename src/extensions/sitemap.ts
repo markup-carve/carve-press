@@ -33,7 +33,7 @@ export function sitemap(opts: SitemapOptions): SiteExtension {
       })
       bus.on(
         'buildCompleted',
-        async ({ rendered, outDir, lastUpdated }) => {
+        async ({ rendered, outDir, lastUpdated, outputs }) => {
           if (config === undefined) return
           const siteConfig = config
           const pages = publicRenderedPages(rendered).filter(
@@ -80,6 +80,7 @@ export function sitemap(opts: SitemapOptions): SiteExtension {
           const outPath = resolve(outDir, options.filename)
           await mkdir(dirname(outPath), { recursive: true })
           await writeFile(outPath, xml, 'utf8')
+          outputs?.add(outPath)
         },
         'sitemap',
       )

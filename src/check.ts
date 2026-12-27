@@ -20,6 +20,7 @@ export async function checkSite(opts: { root: string; config: UserConfig }): Pro
       root: opts.root,
       config: { ...opts.config, outDir },
       writeManifest: false,
+      removeStale: false,
     })
     return { routes: result.routes }
   } finally {
