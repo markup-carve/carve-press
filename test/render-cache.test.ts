@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { access, mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -90,7 +90,8 @@ describe('PersistentRenderCache', () => {
     const root = await site()
     await writeFile(resolve(root, 'docs/other.crv'), '# Other\n\n```js\nconst a = "b" + `c${d}` // [!code ++]\nlet e = 1\n```\n')
     for (let step = 200; step <= 10_200; step += 400) {
-      await buildSlowly(root, step)
+      await rm(resolve(root, 'cache'), { recursive: true, force: true })
+      expect((await buildSlowly(root, step)).stats.reused).toBe(0)
       expect((await page(root, 'other/index.html')).replace(/<[^>]*>/g, '')).toContain('const a = ')
     }
   })
