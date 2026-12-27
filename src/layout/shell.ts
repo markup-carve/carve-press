@@ -12,8 +12,9 @@ export function escapeText(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-/** Join a normalized base with a route, avoiding a doubled slash. */
+/** Join a normalized base with a site-relative link, avoiding a doubled slash; any other link is left alone. */
 export function withBase(base: string, link: string): string {
+  if (!link.startsWith('/') || link.startsWith('//')) return link
   return `${base.replace(/\/$/, '')}${link}`
 }
 
