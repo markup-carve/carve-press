@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import type { SiteExtension } from '../config.js'
 import type { Page } from '../content/discover.js'
 import { blocks, frontmatterExcerpt, headingTitle, proseExcerpt, regionExcerpt } from '../content/excerpt.js'
-import { routeKey } from '../content/route.js'
+import { publicPath, routeKey } from '../content/route.js'
 import { SourceError } from '../errors.js'
 
 export interface BlogOptions {
@@ -82,7 +82,7 @@ function listSource(title: string, description: string, posts: BlogPost[], route
     // A blank line after the heading is load-bearing: Carve folds the lines
     // directly below a heading into it, which ran the title, the date, and the
     // tags together as one oversized run-on line.
-    lines.push('{.blog-card}', '::: div', `## [${post.title}](${post.page.route})`, '')
+    lines.push('{.blog-card}', '::: div', `## [${post.title}](${publicPath(post.page.route, true)})`, '')
     lines.push('{.blog-card__meta}', post.date.toISOString().slice(0, 10), '')
     if (post.tags.length > 0) {
       lines.push('{.blog-card__tags}')
@@ -94,7 +94,7 @@ function listSource(title: string, description: string, posts: BlogPost[], route
       lines.push('')
     }
     if (post.excerpt !== '') lines.push(post.excerpt, '')
-    lines.push(`[Read more](${post.page.route})`, '', ':::', '')
+    lines.push(`[Read more](${publicPath(post.page.route, true)})`, '', ':::', '')
   }
   return lines.join('\n')
 }

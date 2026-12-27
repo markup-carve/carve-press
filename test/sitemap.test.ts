@@ -64,9 +64,9 @@ describe('sitemap', () => {
   })
 
   it('XML-escapes every URL', async () => {
-    const outDir = await emitSitemap([renderedPage('/search/?q=a&b=c')])
+    const outDir = await emitSitemap([renderedPage('/a&b/')])
     const xml = await readFile(resolve(outDir, 'sitemap.xml'), 'utf8')
-    expect(xml).toContain('<loc>https://example.com/search/?q=a&amp;b=c</loc>')
+    expect(xml).toContain('<loc>https://example.com/a&amp;b/</loc>')
   })
 
   it('omits excluded routes', async () => {

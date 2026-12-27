@@ -171,7 +171,7 @@ export function pageSourceHash(page: Page, ctx: RenderContext): string {
       frontmatter: page.frontmatter,
       source: page.source,
       bodyStartLine: page.bodyStartLine,
-      htmlRoutes: ctx.htmlRoutes?.digest,
+      linkRoutes: ctx.linkRoutes?.digest,
     }),
   )
 }

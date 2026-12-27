@@ -118,6 +118,28 @@ describe('published URLs', () => {
     expect(publicLink('/ref%2F', routes, false)).toBe('/ref%2F')
   })
 
+  it.each([true, false])('reaches a page with an escape or a ? in its name with cleanUrls %s', async (cleanUrls) => {
+    const root = await site({
+      'docs/index.crv': '# Home\n\n[a](/a%20b) [b](/a%2520b) [c](/what%3F) [d](/100%#top) [e](/x%20y) [f](/x%2520y)\n',
+      'docs/a%20b.crv': '---\nredirectFrom: /was-a\n---\n# A\n',
+      'docs/what?.crv': '---\nredirectFrom: /was-what\n---\n# What\n',
+      'docs/100%.crv': '# P\n',
+      'docs/x y.crv': '# Space\n',
+      'docs/x%20y.crv': '# Escape\n',
+      'docs/blog/why?.crv': '---\ntitle: Why\ndate: 2026-01-01\n---\n# Why\n',
+    })
+    const themeConfig = { sidebar: { '/': [{ text: 'All', generate: '/' }] } }
+    const dir = (await buildSite({ root, config: { ...config(cleanUrls), locales: {}, redirects: {}, themeConfig, blog: { dir: 'blog', route: '/blog/' } } })).outDir
+    const file = (route: string) => (cleanUrls ? `${route}/index.html` : `${route}.html`)
+    const home = await out(dir, 'index.html')
+    const end = cleanUrls ? '' : '.html'
+    expect([...home.matchAll(/<a href="\/docs([^"]*)">[a-f]<\/a>/g)].map((match) => match[1])).toEqual([
+      `/a%2520b${end}`, `/a%2520b${end}`, `/what%3F${end}`, `/100%25${end}#top`, `/x%20y${end}`, `/x%2520y${end}`,
+    ])
+    const files = ['index.html', 'blog/index.html', file('was-a'), file('was-what'), 'sitemap.xml', 'llms.txt', 'feed.xml']
+    expect(await deadLinks(dir, cleanUrls, files)).toEqual([])
+  })
+
   it('links a page with a # in its name from the navigation', async () => {
     const root = await site({ 'docs/index.crv': '# Home\n', 'docs/C#.crv': '# C sharp\n' })
     const user = { ...config(false), locales: {}, redirects: {}, themeConfig: { sidebar: { '/': [{ text: 'G', items: [{ text: 'C', link: '/C#' }] }] } } }

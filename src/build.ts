@@ -941,7 +941,8 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     routes,
     redirects: redirectPayload.redirects,
   })
-  const htmlRoutes = config.cleanUrls ? undefined : { routes, digest: sha256([...routes].sort().join('\n')) }
+  const hasLinksToChange = !config.cleanUrls || pages.some((page) => page.route.includes('%'))
+  const linkRoutes = hasLinksToChange ? { routes, cleanUrls: config.cleanUrls, digest: sha256([...routes].sort().join('\n')) } : undefined
   const rendered: RenderedPage[] = []
   const metas = new Map<string, PageMeta>()
   for (const page of pages) {
@@ -954,7 +955,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
       outlineLevels: renderOutlineLevels(outline),
       includeRoots: [srcDir, opts.root],
       base: config.base,
-      htmlRoutes,
+      linkRoutes,
       ...(config.carve.profile === undefined ? {} : { profile: config.carve.profile }),
     }
     const result =
@@ -973,7 +974,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     outlineLevels: renderOutlineLevels(notFoundOutline),
     includeRoots: [srcDir, opts.root],
     base: config.base,
-    htmlRoutes,
+    linkRoutes,
     ...(config.carve.profile === undefined ? {} : { profile: config.carve.profile }),
   })
 

@@ -157,8 +157,8 @@ export function redirects(entries: Record<string, string>): SiteExtension {
           const routes = new Map(payload.pages.map((page) => [routeKey(page.route), page.route]))
           const cleanUrls = config?.cleanUrls ?? true
           const published = (target: string): string => {
-            const route = cleanUrls ? undefined : routes.get(routeKey(target))
-            return route === undefined ? target : publicPath(route, cleanUrls)
+            const route = routes.get(routeKey(target))
+            return route === undefined ? target : publicPath(cleanUrls ? target : route, cleanUrls)
           }
           collected = expandWildcards(declared, payload.pages)
           validateRedirects(collected, payload.pages)
