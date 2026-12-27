@@ -82,7 +82,7 @@ If you use clean URLs with a host that needs explicit fallback routing, add redi
 
 ## Any Static Host
 
-Upload the contents of `.site` to the configured base path. If you disable `cleanUrls`, links include concrete `.html` files.
+Upload the contents of `.site` to the configured base path. If you disable `cleanUrls`, links include concrete `.html` files. Where a page and a file in `publicDir` have the same path, such as `logo.svg.crv` and `logo.svg`, a link to `/logo.svg` opens the file and one to `/logo.svg.html` the page.
 
 ## Redirecting A Whole Section
 

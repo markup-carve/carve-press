@@ -61,7 +61,7 @@ export interface RenderContext {
   outlineLevels: [number, number] | false
   includeRoots: string[]
   base: string
-  /** Every page's route, when links to pages have to change: clean URLs are off, or a file name contains a `%`. */
+  /** The route of every page a link can name, when links to pages have to change: clean URLs are off, or a file name contains a `%`. */
   linkRoutes?: LinkRoutes
   profile?: Profile
 }

@@ -14,7 +14,7 @@ import type { RenderedPage } from '../render/page.js'
 import type { FlatLink } from '../nav.js'
 import { sanitizeSvg } from '@markup-carve/carve/extensions'
 import { BuildError } from '../errors.js'
-import { publicLink, publicPath } from '../content/route.js'
+import { linkedRoute, publicLink, publicPath } from '../content/route.js'
 import { htmlDocument, escapeAttr, escapeText, withBase } from './shell.js'
 
 export { htmlDocument }
@@ -40,8 +40,12 @@ export interface LayoutContext {
     sidebar: boolean
     editLink: boolean
     lastUpdated: boolean
+    prev?: FlatLink | false
+    next?: FlatLink | false
   }
   routes?: Set<string>
+  /** The routes without those that a file of `publicDir` has as its path. */
+  linkedPages?: ReadonlySet<string>
 }
 
 export type Layout = (ctx: LayoutContext) => string
@@ -118,6 +122,15 @@ function siteHref(ctx: LayoutContext): Href {
   const { base, cleanUrls } = ctx.config
   // Generated navigation passes the bare route, in which a # is part of the name.
   return (link) => withBase(base, routes.has(link) ? publicPath(link, cleanUrls) : publicLink(link, routes, cleanUrls))
+}
+
+/** The emitted URL of a link from frontmatter, in which a # starts a section if there is a page before it. */
+function authoredHref(ctx: LayoutContext): Href {
+  const { base, cleanUrls } = ctx.config
+  const routes = ctx.routes ?? new Set<string>()
+  const linkedPages = ctx.linkedPages ?? routes
+  const site = siteHref(ctx)
+  return (link) => (linkedRoute(link, routes) === undefined ? site(link) : withBase(base, publicLink(link, linkedPages, cleanUrls)))
 }
 
 function navLinkHtml(item: NavItem, href: Href, current: string, className: string): string {
@@ -429,11 +442,11 @@ export function outlineHtml(ctx: LayoutContext): string {
 
 export function footerNav(ctx: LayoutContext): string {
   const href = siteHref(ctx)
-  const link = (item: FlatLink | undefined, rel: string): string =>
+  const link = (item: FlatLink | undefined, rel: 'prev' | 'next'): string =>
     item === undefined
       ? ''
       : `<a class="page-nav__${rel}" rel="${rel}" href="${escapeAttr(
-          href(item.link),
+          (item === ctx.meta?.[rel] ? authoredHref(ctx) : href)(item.link),
         )}"><span class="page-nav__eyebrow">${escapeText(
           rel === 'prev' ? labels(ctx).previous : labels(ctx).next,
         )}</span><span class="page-nav__title">${escapeText(
@@ -833,7 +846,7 @@ function heroHtml(ctx: LayoutContext): string {
         .map((action) => homeHeroActionValue(action))
         .filter((action): action is HomeHeroAction => action !== undefined)
     : []
-  const actionList = actions.map((action) => actionHtml(action, siteHref(ctx))).join('')
+  const actionList = actions.map((action) => actionHtml(action, authoredHref(ctx))).join('')
   const media =
     imageSrc === undefined
       ? ''

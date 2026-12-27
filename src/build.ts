@@ -942,7 +942,10 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     redirects: redirectPayload.redirects,
   })
   const hasLinksToChange = !config.cleanUrls || pages.some((page) => page.route.includes('%'))
-  const linkRoutes = hasLinksToChange ? { routes, cleanUrls: config.cleanUrls, digest: sha256([...routes].sort().join('\n')) } : undefined
+  const publicPaths = new Set(publicFiles.map((file) => `/${file}`))
+  // Such a page is reached by its `.html` file.
+  const linkedPages = new Set([...routes].filter((route) => !publicPaths.has(route)))
+  const linkRoutes = hasLinksToChange ? { routes: linkedPages, cleanUrls: config.cleanUrls, digest: sha256([...linkedPages].sort().join('\n')) } : undefined
   const rendered: RenderedPage[] = []
   const metas = new Map<string, PageMeta>()
   for (const page of pages) {
@@ -1069,6 +1072,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
       labels: locale.labels,
       meta,
       routes,
+      linkedPages,
     })
 
     const outPath = resolve(outDir, outPathForRoute(result.page.route, config.cleanUrls))
@@ -1096,6 +1100,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     labels: expandedNotFoundLocale.labels,
     meta: notFoundMeta,
     routes,
+    linkedPages,
   })
   const notFoundOutPath = resolve(outDir, '404.html')
   await mkdir(dirname(notFoundOutPath), { recursive: true })

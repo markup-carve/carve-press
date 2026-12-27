@@ -35,13 +35,23 @@ export function decodePath(path: string): string | undefined {
   }
 }
 
+/** The page a link names before any `?` or `#`; an escape that leads to no page can be part of a file name. */
+export function linkedRoute(link: string, routes: ReadonlySet<string>): string | undefined {
+  const path = linkPath(link)
+  const decoded = decodePath(path)
+  if (decoded !== undefined && routes.has(decoded)) return decoded
+  return routes.has(path) ? path : undefined
+}
+
+function linkPath(link: string): string {
+  return /^[^?#]*/.exec(link)![0]
+}
+
 /** Points a link to one of the `routes` at the published path; any other link stays as it is. */
 export function publicLink(link: string, routes: ReadonlySet<string>, cleanUrls: boolean): string {
-  const path = /^[^?#]*/.exec(link)![0]
-  const decoded = decodePath(path)
-  // An escape that leads to no page can be part of a file name.
-  const route = decoded !== undefined && routes.has(decoded) ? decoded : path
-  if (!routes.has(route)) return link
+  const path = linkPath(link)
+  const route = linkedRoute(link, routes)
+  if (route === undefined) return link
   return `${path === route ? encodeRoute(path) : path}${cleanUrls || route.endsWith('/') ? '' : '.html'}${link.slice(path.length)}`
 }
 

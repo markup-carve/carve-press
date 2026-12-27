@@ -140,6 +140,47 @@ describe('published URLs', () => {
     expect(await deadLinks(dir, cleanUrls, files)).toEqual([])
   })
 
+  it.each([true, false])('opens the section a frontmatter link names, not a page with a # in its name, with cleanUrls %s', async (cleanUrls) => {
+    const action = (link: string) => `    - text: ${link}\n      link: ${link}\n`
+    const root = await site({
+      'docs/index.crv': `---\ntitle: Home\nlayout: home\nhero:\n  actions:\n${action('/guide#start')}${action('/C#')}---\n`,
+      'docs/guide.crv': '# Guide\n\n## Start\n',
+      'docs/guide#start.crv': '# Other\n',
+      'docs/C#.crv': '---\nnext:\n  text: N\n  link: /guide#start\n---\n# C\n',
+    })
+    const themeConfig = { sidebar: { '/': [{ text: 'All', generate: '/' }] } }
+    const dir = (await buildSite({ root, config: { ...config(cleanUrls), locales: {}, redirects: {}, themeConfig } })).outDir
+    const end = cleanUrls ? '' : '.html'
+    const home = await out(dir, 'index.html')
+    expect([...home.matchAll(/home-hero__action--alt" href="([^"]*)"/g)].map((match) => match[1])).toEqual([`/docs/guide${end}#start`, `/docs/C%23${end}`])
+    const page = await out(dir, cleanUrls ? 'C#/index.html' : 'C#.html')
+    expect(page).toContain(`rel="next" href="/docs/guide${end}#start"`)
+    expect(page).toContain(`<a href="/docs/guide%23start${end}">Other</a>`)
+  })
+
+  it('leaves the links to a published file to that file', async () => {
+    const root = await site({
+      'docs/index.crv': '---\ntitle: Home\nlayout: home\nhero:\n  actions:\n    - text: Go\n      link: /logo.svg#icon\n---\n[file](/logo.svg) [page](/logo.svg.html)\n',
+      'docs/logo.svg.crv': '# Logo\n',
+    })
+    const themeConfig = { sidebar: { '/': [{ text: 'All', generate: '/' }] } }
+    const user = { ...config(false), locales: {}, redirects: {}, themeConfig }
+    const run = async () => {
+      const renderCache = await PersistentRenderCache.load({ file: resolve(root, 'cache.json'), root, global: 'same' })
+      await buildSite({ root, config: user, renderCache })
+      await renderCache.save()
+      return out(resolve(root, 'out'), 'index.html')
+    }
+    expect(await run()).toContain('<a href="/docs/logo.svg.html">file</a>')
+    await mkdir(resolve(root, 'public'))
+    await writeFile(resolve(root, 'public/logo.svg'), '<svg/>')
+    const home = await run()
+    expect(home).toContain('<a href="/docs/logo.svg">file</a>')
+    expect(home).toContain('<a href="/docs/logo.svg.html">page</a>')
+    expect(home).toContain('href="/docs/logo.svg#icon">Go</a>')
+    expect(await out(resolve(root, 'out'), 'logo.svg.html')).toContain('<a href="/docs/logo.svg.html" aria-current="page">Logo</a>')
+  })
+
   it('links a page with a # in its name from the navigation', async () => {
     const root = await site({ 'docs/index.crv': '# Home\n', 'docs/C#.crv': '# C sharp\n' })
     const user = { ...config(false), locales: {}, redirects: {}, themeConfig: { sidebar: { '/': [{ text: 'G', items: [{ text: 'C', link: '/C#' }] }] } } }
