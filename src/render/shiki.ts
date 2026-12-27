@@ -475,30 +475,60 @@ function hastText(node: HastNode): string {
   return node.type === 'element' ? node.children.map(hastText).join('') : ''
 }
 
+/** What the highlighter takes for a notation comment, and a string it can mistake for one. */
+const COMMENT_TOKEN = /^\s*(?:<!--|\/\*|\/\/|["'#;%*]|--).*\[!code/
+const NOTATION_STRING = /^\s*(["']).*\[!code.*\1/
+
+interface AuthoredLine {
+  line: HastNode
+  tokens: { node: HastNode; text: string }[]
+}
+
+function copiedLine(authored: string, { line, tokens }: AuthoredLine, shown: Set<HastNode>): string {
+  if (tokens.some(({ text }) => NOTATION_STRING.test(text))) return authored
+  if (!shown.has(line)) return ''
+  const left = new Set(line.type === 'element' ? line.children : [])
+  const consumed = tokens.map(({ node, text }) => !left.has(node as never) && COMMENT_TOKEN.test(text))
+  let changed = false
+  const parts = tokens.map(({ node, text }, index) => {
+    if (left.has(node as never)) {
+      const shownText = hastText(node)
+      changed ||= shownText !== text
+      return shownText
+    }
+    // A JSX comment goes together with the braces around it.
+    const brace = (text.trim() === '{' && consumed[index + 1]) || (text.trim() === '}' && consumed[index - 1])
+    if (!consumed[index] && !brace) return text
+    changed = true
+    return /^\s*/.exec(text)![0]
+  })
+  return changed ? parts.join('').trimEnd() : authored
+}
+
 /**
- * The copy payload is the code as displayed. The notation comments the
- * highlighter consumed are gone from it, with the space that led up to them;
- * notation it left alone, in a string for example, is code.
+ * The copy payload is the authored code without the notation comments the
+ * highlighter consumed; notation in a string is code.
  */
-function copyPayload(): { before: ShikiTransformer; after: ShikiTransformer; text(): string } {
-  const authored = new Map<HastNode, string>()
-  let payload = ''
+function copyPayload(source: string): { before: ShikiTransformer; after: ShikiTransformer; text(): string } {
+  let lines: AuthoredLine[] = []
+  let payload = source
   return {
     before: {
       name: 'carve-press-copy-authored',
       code(code) {
-        for (const line of code.children) authored.set(line, hastText(line))
+        lines = code.children.flatMap((line) =>
+          line.type === 'element' ? [{ line, tokens: line.children.map((node) => ({ node, text: hastText(node) })) }] : [],
+        )
       },
     },
     after: {
       name: 'carve-press-copy-displayed',
       code(code) {
-        payload = code.children
-          .map((line) => {
-            const text = hastText(line)
-            return text === authored.get(line) ? text : text.trimEnd()
-          })
-          .join('')
+        const shown = new Set<HastNode>(code.children)
+        payload = source
+          .split('\n')
+          .map((text, index) => (lines[index] === undefined ? text : copiedLine(text, lines[index], shown)))
+          .join('\n')
       },
     },
     text: () => payload,
@@ -602,7 +632,7 @@ export async function createShikiHighlighter(opts: ShikiOptions): Promise<ShikiH
     // captures that block's markers while Shiki tokenizes. The cast bridges the
     // grammars' Shiki 4 typings to Shiki 1; the hooks it uses exist in both.
     const isLanguageDiff = directives?.classes?.includes('diff') === true
-    const copy = copyPayload()
+    const copy = copyPayload(content)
     const html = highlighter.codeToHtml(content, {
       lang,
       themes: { light: opts.themes.light, dark: opts.themes.dark },

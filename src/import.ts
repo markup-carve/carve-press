@@ -99,7 +99,7 @@ function decodeEntities(text: string): string {
 
 /** A comment, or a tag with its whole name and with any `>` inside quoted attribute values. */
 const HTML_TAG = /<!--[\s\S]*?(?:-->|$)|<(\/?)([a-z][^\s/>]*)[^>=]*(?:=(?:\s*"[^"]*"|\s*'[^']*'|(?!\s*["']))[^>=]*)*>/gi
-const RAW_TEXT = new Set(['script', 'style', 'template', 'textarea', 'title'])
+const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title'])
 const PAGE_BODIES = ['main', 'article', 'body']
 
 interface ElementSpan {
@@ -112,6 +112,7 @@ interface ElementSpan {
 function elementSpans(html: string): Map<string, ElementSpan> {
   const spans = new Map<string, ElementSpan>()
   const tag = new RegExp(HTML_TAG)
+  let templates = 0
   for (let match = tag.exec(html); match !== null; match = tag.exec(html)) {
     const name = match[2]?.toLowerCase()
     if (name === undefined) continue
@@ -121,9 +122,11 @@ function elementSpans(html: string): Map<string, ElementSpan> {
       const close = new RegExp(`</${name}(?=[\\s/>])`, 'gi')
       close.lastIndex = start
       const end = close.exec(html)?.index
-      if (name === 'title' && span === undefined) spans.set(name, { start, end, depth: 0 })
+      if (name === 'title' && span === undefined && templates === 0) spans.set(name, { start, end, depth: 0 })
       tag.lastIndex = end ?? html.length
-    } else if (!PAGE_BODIES.includes(name)) {
+    } else if (name === 'template') {
+      templates = Math.max(0, templates + (match[1] === '' ? 1 : -1))
+    } else if (templates > 0 || !PAGE_BODIES.includes(name)) {
       continue
     } else if (span === undefined) {
       if (match[1] === '') spans.set(name, { start: tag.lastIndex, depth: 1 })

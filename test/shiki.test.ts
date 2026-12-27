@@ -19,7 +19,7 @@ const customGrammar = {
 } satisfies LanguageRegistration
 
 const ext = await createShikiExtension({
-  langs: ['js'],
+  langs: ['js', 'jsx', 'php'],
   themes: { light: 'github-light', dark: 'github-dark' },
 })
 
@@ -249,6 +249,21 @@ describe('createShikiExtension', () => {
 
   it('copies the rest of a comment that also held a notation', () => {
     expect(copied('```js\nlet a // keep [!code highlight]\n  let b\n```\n')).toBe('let a // keep\n  let b')
+  })
+
+  it.each([
+    ['a string at the end of a line', 'js', 'const s = "[!code ++]"', 'const s = "[!code ++]"'],
+    ['a string alone on a line', 'js', "'[!code ++]'", "'[!code ++]'"],
+    ['the space before an inline comment', 'js', 'const /* [!code highlight] */x = 1', 'const x = 1'],
+    ['a highlighted word', 'js', 'let foo = foo // [!code word:foo]', 'let foo = foo'],
+    ['a highlighted word after a comment character', 'php', '#foo // [!code word:foo]', '#foo'],
+    ['JSX without its comment', 'jsx', 'const a = <p>{/* [!code highlight] */}</p>', 'const a = <p></p>'],
+  ])('copies %s', (_label, lang, code, expected) => {
+    expect(copied('```' + lang + '\n' + code + '\n```\n')).toBe(expected.replaceAll('<', '&lt;').replaceAll('>', '&gt;'))
+  })
+
+  it.each(['+', '-'])('copies a language diff of a lone %s once', (marker) => {
+    expect(copied('{.diff}\n```js\n' + marker + '\n```\n')).toBe(marker)
   })
 
   it('copies a language diff with its markers', () => {
