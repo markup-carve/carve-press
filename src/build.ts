@@ -916,7 +916,7 @@ export async function buildSite(opts: {
   for (const prefix of Object.keys(expandedConfig.locales)) {
     validateNav(activeLocale(expandedConfig, prefix).themeConfig, routes)
   }
-  validateCrossrefs(pages, opts.root, config.carve.lint)
+  validateCrossrefs(notFoundPage === undefined ? pages : [...pages, notFoundPage], opts.root, config.carve.lint)
   const published = { cleanUrls: config.cleanUrls, files: publicFiles }
   validateLinks(rendered, routes, config.ignoreDeadLinks, config.base, published)
   validateLinks([notFoundRendered], routes, config.ignoreDeadLinks, config.base, published)

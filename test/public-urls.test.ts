@@ -130,4 +130,11 @@ describe('published URLs', () => {
     ])
     expect(headerNavHtml([{ text: 'B', link: '//b.example/' }], '/docs/', '/')).toContain('href="//b.example/"')
   })
+
+  it('lints a custom 404 page', async () => {
+    const root = await site({ 'docs/index.crv': '# Home\n', 'docs/404.crv': '# Page\n\nSee </#absent>.\n' })
+    await expect(buildSite({ root, config: { title: 'T', srcDir: 'docs', outDir: 'out', routeManifest: false } })).rejects.toThrow(
+      /404\.crv:3:5 broken-crossref/,
+    )
+  })
 })
