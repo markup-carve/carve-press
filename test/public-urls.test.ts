@@ -40,7 +40,7 @@ const config = (cleanUrls: boolean): UserConfig => ({
   cleanUrls,
   routeManifest: false,
   feed: {},
-  redirects: { '/old': '/guide/' },
+  redirects: { '/old': '/guide/', ...(cleanUrls ? {} : { '/guide.html': '/guide' }) },
   locales: { '/': { lang: 'en', label: 'English' }, '/de/': { lang: 'de', label: 'Deutsch' } },
   extensions: [sitemap({ hostname: 'https://example.com' }), llmsTxt()],
   themeConfig: {
@@ -111,6 +111,8 @@ describe('published URLs', () => {
     expect(publicPath('/C#', false)).toBe('/C%23.html')
     expect(publicPath('/100%', true)).toBe('/100%25')
     const routes = new Set(['/C#', '/100%', '/ref/'])
+    expect(publicLink('/C#', routes, false)).toBe('/C%23.html')
+    expect(publicLink('/C#', routes, true)).toBe('/C%23')
     expect(publicLink('/C%23#top', routes, false)).toBe('/C%23.html#top')
     expect(publicLink('/100%', routes, false)).toBe('/100%25.html')
     expect(publicLink('/ref%2F', routes, false)).toBe('/ref%2F')

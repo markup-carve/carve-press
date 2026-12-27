@@ -164,7 +164,10 @@ export function redirects(entries: Record<string, string>): SiteExtension {
           validateRedirects(collected, payload.pages)
           // The host file keeps the pattern rather than the expansion: a host
           // that understands a splat should get one line, not five hundred.
-          hostLines = declared.map((entry) => `${entry.source} ${published(entry.target)} 301`)
+          hostLines = declared
+            .map(({ source, target }) => ({ source, target: published(target) }))
+            .filter(({ source, target }) => source !== target)
+            .map(({ source, target }) => `${source} ${target} 301`)
           stubs = collected.map(({ source, target }) => ({ source, target: published(target) }))
           payload.redirects.push(...collected)
         },
