@@ -27,6 +27,15 @@ describe('mapStaticRequest', () => {
     expect(css.headers['Content-Type']).toBe('text/css; charset=utf-8')
   })
 
+  it('serves a clean URL that contains a dot', async () => {
+    const dir = await outDir()
+    await mkdir(resolve(dir, 'v1.2'))
+    await writeFile(resolve(dir, 'v1.2/index.html'), '<h1>V</h1>')
+    expect((await mapStaticRequest('GET', '/v1.2', dir, { cleanUrls: true })).status).toBe(200)
+    expect((await mapStaticRequest('GET', '/v1.2/', dir, { cleanUrls: true })).status).toBe(200)
+    expect((await mapStaticRequest('GET', '/v1.2', dir, { cleanUrls: false })).status).toBe(404)
+  })
+
   it('serves 404.html with 404 status for unknown paths', async () => {
     const dir = await outDir()
     const response = await mapStaticRequest('GET', '/missing', dir, { cleanUrls: true })
