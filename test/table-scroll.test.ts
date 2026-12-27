@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { renderWithStack } from '../src/render/press-extension.js'
+import { element } from '@markup-carve/carve/extensions'
+import { renderWithStack, type PressExtension } from '../src/render/press-extension.js'
 import { tableScrollExtension } from '../src/render/table-scroll.js'
 
 const render = (source: string) => renderWithStack(source, [tableScrollExtension()])
@@ -29,6 +30,29 @@ describe('tableScrollExtension', () => {
       '<div class="table-scroll" tabindex="0" role="region" aria-labelledby="cap-id">',
     )
     expect(html).toContain('<caption><span id="cap-id">Cap</span></caption>')
+  })
+
+  it('names a region with the punctuation of its caption', () => {
+    expect(render('| a | b |\n^ What\'s new...\n')).toContain('aria-label="What’s new…"')
+  })
+
+  it('keeps the panel figure of a table in a figure group', () => {
+    const html = render('::: figure {#f}\n| x |\n\n{#t}\n| y |\n:::\n\n| z |\n')
+    expect(html.match(/<figure class="carve-figure-panel">\s*<div class="table-scroll"/g)).toHaveLength(2)
+    expect(html.match(/class="table-scroll"/g)).toHaveLength(3)
+    expect(html).toContain('<table id="t">')
+    expect(html.match(/<\/table>\s*<\/div>\s*<\/figure>/g)).toHaveLength(2)
+  })
+
+  it('uses a replaced scroll renderer inside a figure group too', () => {
+    const custom: PressExtension = {
+      name: 'custom-scroll',
+      renderers: { 'carve-press.table-scroll': { version: '1', render: () => element('i', [], []) } },
+    }
+    const html = renderWithStack('::: figure {#f}\n| x |\n:::\n\n| z |\n', [tableScrollExtension(), custom])
+    expect(html.match(/<i>/g)).toHaveLength(2)
+    expect(html).toContain('carve-figure-panel')
+    expect(html).not.toContain('class="table-scroll"')
   })
 
   it('delegates table rendering to the core renderer', () => {
