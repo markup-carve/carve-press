@@ -310,7 +310,7 @@ function renderUntracked(page: Page, ctx: RenderContext): RenderedPage {
   const stack = mergeStack(ctx.extensions)
   stack.beginPage()
   const root = ctx.includeRoots.at(-1)
-  const includeFiles: IncludeFile[] = []
+  const includePaths = new Set<string>()
   const parsed = parseWithDiagnostics(page.source, {
     ...(stack.options.extensions === undefined ? {} : { extensions: stack.options.extensions }),
     ...(root === undefined
@@ -323,8 +323,7 @@ function renderUntracked(page: Page, ctx: RenderContext): RenderedPage {
   const ast = parsed.tree
   for (const dependency of includeDependencies(ast)) {
     if (dependency.file === undefined || root === undefined) continue
-    const path = resolvePath(root, dependency.file)
-    if (!includeFiles.some((file) => file.path === path)) includeFiles.push({ path })
+    includePaths.add(resolvePath(root, dependency.file))
   }
   stack.prepare(ast)
   rewriteContentUrls(ast as unknown as AnyNode, ctx.base)
@@ -364,7 +363,7 @@ function renderUntracked(page: Page, ctx: RenderContext): RenderedPage {
     page,
     html,
     outline,
-    includeFiles,
+    includeFiles: [...includePaths].map((path) => ({ path })),
     searchDoc: {
       route: page.route,
       title,

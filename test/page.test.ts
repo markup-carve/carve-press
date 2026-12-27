@@ -121,6 +121,16 @@ describe('renderPage', () => {
     expect(() => renderPage(page(source), ctx)).toThrow(expect.objectContaining({ line: 11, column: 3 }))
   })
 
+  it('lists a file included twice once, in order', async () => {
+    const dir = await mkdtemp(resolve(tmpdir(), 'cp-page-twice-'))
+    for (const name of ['a', 'b']) await writeFile(resolve(dir, `${name}.txt`), `${name}\n`)
+    const p: Page = { ...page('# T\n\n{{ b.txt }}\n\n{{ a.txt }}\n\n{{ b.txt }}\n'), srcPath: resolve(dir, 'start.crv') }
+    expect(renderPage(p, { ...ctx, includeRoots: [dir] }).includeFiles).toEqual([
+      { path: resolve(dir, 'b.txt') },
+      { path: resolve(dir, 'a.txt') },
+    ])
+  })
+
   it('expands standard nested includes with sections and heading shifts', async () => {
     const dir = await mkdtemp(resolve(tmpdir(), 'cp-page-standard-'))
     await mkdir(resolve(dir, 'chapters'))
