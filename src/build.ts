@@ -806,7 +806,7 @@ export interface BuildOptions {
    * made every rebuild trigger the next one.
    */
   writeManifest?: boolean
-  /** Remove what earlier builds left in `outDir` and this one does not write. Default true. */
+  /** Remove what earlier builds of the same `srcDir` left in `outDir` and this one does not write. Default true. */
   removeStale?: boolean
 }
 
@@ -840,7 +840,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
   const srcDir = resolve(opts.root, config.srcDir)
   const outDir = resolve(opts.root, config.outDir)
   const publicDir = resolve(opts.root, config.publicDir)
-  await outputs.settle(outDir, [srcDir, publicDir])
+  await outputs.settle(outDir, srcDir, publicDir)
   run.outputs = outputs
   const publicFiles = (await directoryExists(publicDir)) ? await copyDirectoryContents(publicDir, outDir, outputs) : []
   const assets: AssetManifest = {}

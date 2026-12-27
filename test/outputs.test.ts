@@ -71,8 +71,8 @@ describe('files of earlier builds', () => {
 
   it.each([
     ['missing', undefined],
-    ['no JSON', '{"format":1,"files":{"old.svg'],
-    ['of another format', JSON.stringify({ format: 2, files: {} })],
+    ['no JSON', '{"format":2,"sources":{"docs":{"old.svg'],
+    ['of another format', JSON.stringify({ format: 3, sources: {} })],
     ['holding a value that is no hash', '1'],
     ['holding a cut hash', '"ab12"'],
   ])('removes nothing when the list is %s', async (_, damaged) => {
@@ -344,5 +344,68 @@ describe('files of earlier builds', () => {
     await build()
     await build()
     expect(await robots()).toBe('mine')
+  })
+})
+
+describe('builds of two source folders into one output folder', () => {
+  const two = { 'docs/a.crv': '# A\n', 'docs/b.crv': '# B\n', 'v1/index.crv': '# V1\n', 'v1/c.crv': '# C\n', 'v1/d.crv': '# D\n' }
+  const v1 = { srcDir: 'v1' }
+
+  it('removes a deleted or renamed page of its own source folder only', async () => {
+    const { root, build, remove, out } = await site(two)
+    expect([await build(), await build(v1)]).toEqual([[], []])
+    await remove('docs/a.crv')
+    await rename(resolve(root, 'docs/b.crv'), resolve(root, 'docs/b2.crv'))
+    expect(await build()).toEqual(['a/index.html', 'b/index.html'])
+    await remove('v1/c.crv')
+    await rename(resolve(root, 'v1/d.crv'), resolve(root, 'v1/d2.crv'))
+    expect(await build(v1)).toEqual(['c/index.html', 'd/index.html'])
+    expect(existsSync(out('b2/index.html')) && existsSync(out('d2/index.html'))).toBe(true)
+    expect([await build(), await build(v1)]).toEqual([[], []])
+  })
+
+  it('leaves a page that both write to the last writer', async () => {
+    const { build, write, remove, out } = await site({ ...two, 'v1/a.crv': '# Other A\n' })
+    await build()
+    await build(v1)
+    await remove('docs/a.crv')
+    expect(await build()).toEqual([])
+    expect(await readFile(out('a/index.html'), 'utf8')).toContain('Other A')
+    await write('docs/a.crv', '# A\n')
+    await build()
+    await remove('v1/a.crv')
+    expect(await build(v1)).toEqual([])
+    await remove('docs/a.crv')
+    expect(await build()).toEqual(['a/index.html'])
+  })
+
+  it('keeps a style sheet until neither source folder uses it', async () => {
+    const { build, write, out } = await site({ ...two, 'theme.css': 'a{}' })
+    const theme = { theme: { css: 'theme.css' } }
+    await build(theme)
+    await build({ ...v1, ...theme })
+    const sheet = (await readdir(out('.'), { recursive: true })).find((name) => /style\..*css$/.test(name))!
+    await write('theme.css', 'b{}')
+    expect(await build({ ...v1, ...theme })).toEqual([])
+    expect(await readFile(out('a/index.html'), 'utf8')).toContain(sheet)
+    expect(await build(theme)).toEqual([sheet])
+  })
+
+  it('renews the robots.txt that the other build wrote', async () => {
+    const { build, out } = await site(two)
+    await build()
+    await build({ ...v1, hostname: 'https://example.org' })
+    expect(await readFile(out('robots.txt'), 'utf8')).toContain('https://example.org/')
+  })
+
+  it('removes nothing of a list that does not name the source folder', async () => {
+    const { build, remove, out, list } = await site(old)
+    await build()
+    const file = await list()
+    const { sources } = JSON.parse(await readFile(file, 'utf8')) as { sources: Record<string, object> }
+    await writeFile(file, JSON.stringify({ format: 1, files: sources.docs }))
+    await removeOld(remove)
+    expect(await build()).toEqual([])
+    expect(existsSync(out('old/index.html'))).toBe(true)
   })
 })

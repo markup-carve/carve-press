@@ -4,7 +4,10 @@ import { lstat, mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/pro
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { sha256 } from './render-cache.js'
 
-const FORMAT = 1
+const FORMAT = 2
+
+/** Written files with their hashes. */
+type Files = Map<string, string>
 
 /** Stands for the hash of a symbolic link, which is never removed but can lead to an old file. */
 const LINK = 'link'
@@ -39,14 +42,19 @@ function listFile(root: string, realOutDir: string): string {
   return resolve(root, `node_modules/.cache/carve-press/output-${sha256(realOutDir).slice(0, 16)}.json`)
 }
 
-/** A list that is missing or damaged in any place counts as empty, so nothing is removed. */
-async function readList(file: string, outDir: string): Promise<Map<string, string>> {
+/** The files by source folder. A list that is missing or damaged in any place counts as empty, so nothing is removed. */
+async function readList(file: string, outDir: string): Promise<Map<string, Files>> {
+  const sources = new Map<string, Files>()
   try {
-    const stored = JSON.parse(await readFile(file, 'utf8')) as { format?: unknown; files?: unknown } | null
-    if (stored?.format !== FORMAT || typeof stored.files !== 'object' || stored.files === null) return new Map()
-    const files = Object.entries(stored.files)
-    const valid = files.every(([path, hash]) => typeof hash === 'string' && (hash === LINK || /^[0-9a-f]{64}$/.test(hash)) && pathBelow(outDir, resolve(outDir, path)) === path)
-    return valid ? new Map(files as [string, string][]) : new Map()
+    const stored = JSON.parse(await readFile(file, 'utf8')) as { format?: unknown; sources?: unknown } | null
+    if (stored?.format !== FORMAT || typeof stored.sources !== 'object' || stored.sources === null) return sources
+    for (const [source, listed] of Object.entries(stored.sources)) {
+      const files = Object.entries(listed as Record<string, unknown>)
+      const valid = files.every(([path, hash]) => typeof hash === 'string' && (hash === LINK || /^[0-9a-f]{64}$/.test(hash)) && pathBelow(outDir, resolve(outDir, path)) === path)
+      if (!valid) return new Map()
+      sources.set(source, new Map(files as [string, string][]))
+    }
+    return sources
   } catch {
     return new Map()
   }
@@ -74,17 +82,21 @@ function stamp(path: string): string | undefined {
 
 /**
  * The files a build writes. The list is kept between builds with a hash of each
- * file, so that a later build can remove what it no longer writes. A file that
- * is not listed or that changed since is never removed.
+ * file, so that a later build of the same source folder can remove what it no
+ * longer writes. A file that is not listed or that changed since is never removed.
  */
 export class OutputFiles {
   private readonly written = new Map<string, string | undefined>()
+  /** What earlier builds of this source folder wrote. */
+  private previous: Files = new Map()
+  private source = ''
 
   private constructor(
     private readonly root: string,
     private outDir: string,
     private realOutDir: string,
-    private previous: Map<string, string>,
+    /** What builds of other source folders wrote; until `settle`, of every one. */
+    private others: Map<string, Files>,
     private stamps: Map<string, string | undefined>,
     private state: 'tracked' | 'moved' | 'off',
   ) {}
@@ -92,29 +104,34 @@ export class OutputFiles {
   /** Takes stock of the output folder; `tracked: false` neither reads nor writes the list. */
   static async load(opts: { root: string; outDir: string; tracked: boolean }): Promise<OutputFiles> {
     const realOutDir = await realOrSelf(opts.outDir)
-    const previous = opts.tracked ? await readList(listFile(opts.root, realOutDir), opts.outDir) : new Map<string, string>()
+    const listed = opts.tracked ? await readList(listFile(opts.root, realOutDir), opts.outDir) : new Map<string, Files>()
     const stamps = new Map<string, string | undefined>()
-    for (const below of previous.keys()) stamps.set(below, stamp(resolve(opts.outDir, below)))
-    return new OutputFiles(opts.root, opts.outDir, realOutDir, previous, stamps, opts.tracked ? 'tracked' : 'off')
+    for (const files of listed.values()) for (const below of files.keys()) stamps.set(below, stamp(resolve(opts.outDir, below)))
+    return new OutputFiles(opts.root, opts.outDir, realOutDir, listed, stamps, opts.tracked ? 'tracked' : 'off')
   }
 
   /** Call it once the handlers that may move a folder have run. */
-  async settle(outDir: string, inputs: string[]): Promise<void> {
+  async settle(outDir: string, srcDir: string, publicDir: string): Promise<void> {
     this.outDir = outDir
     if (this.state === 'off') return
     const realOutDir = await realOrSelf(outDir)
-    const sources = await Promise.all([this.root, ...inputs].map(realOrSelf))
+    const sources = await Promise.all([this.root, srcDir, publicDir].map(realOrSelf))
     // Where the output folder holds sources, a listed file can have become one.
     if (sources.some((source) => source === realOutDir || pathBelow(realOutDir, source) !== undefined)) {
       this.state = 'off'
-      this.previous = new Map()
-    } else if (realOutDir !== this.realOutDir) {
+      this.others = new Map()
+      return
+    }
+    if (realOutDir !== this.realOutDir) {
       // What the handlers wrote there is not known, so this build only adds to the list.
       this.state = 'moved'
       this.realOutDir = realOutDir
-      this.previous = await readList(listFile(this.root, realOutDir), outDir)
+      this.others = await readList(listFile(this.root, realOutDir), outDir)
       this.stamps = new Map()
     }
+    this.source = relative(sources[0]!, sources[1]!).split(sep).join('/')
+    this.previous = this.others.get(this.source) ?? new Map()
+    this.others.delete(this.source)
   }
 
   /** Lists a file right after this build wrote or changed it; `path` is absolute. */
@@ -131,7 +148,7 @@ export class OutputFiles {
   /** Whether an earlier build wrote the file and nothing changed it since. */
   async isUnchanged(path: string): Promise<boolean> {
     const below = pathBelow(this.outDir, path)
-    const hash = below === undefined ? undefined : this.previous.get(below)
+    const hash = below === undefined ? undefined : [this.previous, ...this.others.values()].find((files) => files.has(below))?.get(below)
     if (hash === undefined) return false
     // A site extension may have written the same content during this build.
     const before = this.stamps.get(below!)
@@ -154,10 +171,12 @@ export class OutputFiles {
     if (this.state === 'moved') {
       for (const [below, hash] of this.previous) if (!this.written.has(below)) files.set(below, hash)
     }
-    const stale = [...this.previous].filter(([below]) => !this.written.has(below))
+    // What another source folder lists as well, such as a shared style sheet, is left to its builds.
+    const shared = new Set([...this.others.values()].flatMap((other) => [...other.keys()]))
+    const stale = [...this.previous].filter(([below]) => !this.written.has(below) && !shared.has(below))
     // A path in use can lead to an old file: a link, or another spelling where the file system ignores case.
     const inUse = new Set<string | undefined>()
-    if (stale.length > 0) for (const below of this.written.keys()) inUse.add(identity(resolve(this.outDir, below)))
+    if (stale.length > 0) for (const below of [...this.written.keys(), ...shared]) inUse.add(identity(resolve(this.outDir, below)))
     for (const [below] of stale) {
       const path = resolve(this.outDir, below)
       if (!(await isLink(path))) continue
@@ -201,11 +220,17 @@ export class OutputFiles {
   }
 
   private async store(files: Map<string, string>): Promise<Error | undefined> {
-    const sorted = [...files].sort(([a], [b]) => (a < b ? -1 : 1))
+    const sources = new Map([...this.others, [this.source, files]])
+    for (const other of this.others.values()) {
+      // Another content belongs to this build now.
+      for (const below of this.written.keys()) if (other.get(below) !== files.get(below)) other.delete(below)
+    }
+    const byName = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : 1)
+    const listed = [...sources].filter(([, list]) => list.size > 0).sort(byName).map(([source, list]) => [source, Object.fromEntries([...list].sort(byName))])
     try {
       const file = listFile(this.root, await realOrSelf(this.outDir))
       await mkdir(dirname(file), { recursive: true })
-      await writeFile(file, `${JSON.stringify({ format: FORMAT, files: Object.fromEntries(sorted) })}\n`, 'utf8')
+      await writeFile(file, `${JSON.stringify({ format: FORMAT, sources: Object.fromEntries(listed) })}\n`, 'utf8')
       return undefined
     } catch (error) {
       return error instanceof Error ? error : new Error(String(error))

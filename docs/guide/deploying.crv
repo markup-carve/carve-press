@@ -8,13 +8,15 @@ order: 10
 
 CarvePress writes static files to `outDir`. This repo builds to `.site` and publishes that directory to GitHub Pages.
 
-Each `build` and each rebuild of `dev` removes the files that an earlier build wrote to `outDir` and that the site no longer has, such as a deleted page or the stylesheet of an older theme. `build` prints their names. For this it keeps a list of the written files, with a hash of each, in `node_modules/.cache/carve-press/`. A file stays when:
+Each `build` and each rebuild of `dev` removes the files that an earlier build of the same `srcDir` wrote to `outDir` and that the site no longer has, such as a deleted page or the stylesheet of an older theme. `build` prints their names. For this it keeps a list of the written files, with a hash of each, in `node_modules/.cache/carve-press/`. A file stays when:
 
 - it is not on the list, for example because you or another tool put it there
 - its content changed since the build wrote it
 - it is a symbolic link, or lies behind one
 
-Nothing is removed when the list is missing or damaged, as after `npm ci` or on the first build with this version; empty `outDir` once to get rid of older leftovers. The same holds when `outDir` contains the project folder, `srcDir` or `publicDir`. Two builds of one project that belong side by side, such as two versions, need an `outDir` each, since the second one removes the pages of the first. Empty folders stay.
+Nothing is removed when the list is missing or damaged, as after `npm ci` or on the first build with this version; empty `outDir` once to get rid of older leftovers. The same holds when `outDir` contains the project folder, `srcDir` or `publicDir`. Empty folders stay.
+
+Two builds of one project with a different `srcDir`, such as two versions, can share an `outDir`: each removes only its own files. A file that both write with different content belongs to the last build, which also decides `404.html`, the search index and the sitemap; one they write alike, such as the stylesheet, stays until neither build writes it. Other settings do not tell builds apart, so two builds of the same `srcDir`, for example with a different `srcExclude`, need an `outDir` each. After you rename `srcDir`, the pages of the old folder stay until you delete them.
 
 ## GitHub Pages
 
