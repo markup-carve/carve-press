@@ -93,8 +93,8 @@ export class OutputFiles {
 
   /** Call it once the handlers that may move a folder have run. */
   async settle(outDir: string, inputs: string[]): Promise<void> {
-    if (this.state === 'off') return
     this.outDir = outDir
+    if (this.state === 'off') return
     const realOutDir = await realOrSelf(outDir)
     const sources = await Promise.all([this.root, ...inputs].map(realOrSelf))
     // Where the output folder holds sources, a listed file can have become one.
@@ -145,15 +145,22 @@ export class OutputFiles {
     if (this.state === 'off') return { removed }
     const files = await this.writtenHashes()
     if (this.state === 'moved') {
-      for (const [below, hash] of this.previous) if (!files.has(below)) files.set(below, hash)
+      for (const [below, hash] of this.previous) if (!this.written.has(below)) files.set(below, hash)
     }
-    let current: Set<string | undefined> | undefined
-    for (const [below, hash] of this.previous) {
+    const stale = [...this.previous].filter(([below]) => !this.written.has(below))
+    // A path in use can lead to an old file: a link, or another spelling where the file system ignores case.
+    const inUse = new Set<string | undefined>()
+    if (stale.length > 0) for (const below of this.written.keys()) inUse.add(identity(resolve(this.outDir, below)))
+    for (const [below, hash] of stale) {
       const path = resolve(this.outDir, below)
-      if (this.written.has(below) || !(await this.isUnchanged(path))) continue
-      // A file of this build can lead to it: a link, or another spelling where the file system ignores case.
-      current ??= new Set([...this.written.keys()].map((name) => identity(resolve(this.outDir, name))))
-      if (current.has(identity(path))) {
+      if (!(await lstat(path).catch(() => undefined))?.isSymbolicLink()) continue
+      inUse.add(identity(path))
+      files.set(below, hash)
+    }
+    for (const [below, hash] of stale) {
+      const path = resolve(this.outDir, below)
+      if (!(await this.isUnchanged(path))) continue
+      if (inUse.has(identity(path))) {
         files.set(below, hash)
         continue
       }

@@ -255,6 +255,8 @@ describe('files of earlier builds', () => {
     }
     expect(await build({ extensions: [link] })).toEqual(['old/index.html'])
     expect(existsSync(out('alias.svg'))).toBe(true)
+    expect(await build()).toEqual([])
+    expect(await build()).toEqual([])
     await rm(out('alias.svg'))
     expect(await build()).toEqual(['old.svg'])
   })
@@ -281,6 +283,36 @@ describe('files of earlier builds', () => {
     }
     expect(await build({ extensions: [point] })).toEqual([])
     expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  })
+
+  it('does not claim a file that a handler restored while it moved the output folder', async () => {
+    const { root, write, build, remove } = await site(old)
+    await build({ outDir: 'real' })
+    await write('public/old.svg', '<svg>new</svg>')
+    const point: SiteExtension = {
+      name: 'point',
+      setup: (bus) => {
+        bus.on('buildStarted', () => symlink(resolve(root, 'real'), resolve(root, 'dist')))
+        bus.on('buildCompleted', () => writeFile(resolve(root, 'real/old.svg'), '<svg/>'))
+      },
+    }
+    await build({ extensions: [point] })
+    await removeOld(remove)
+    expect(await build()).toEqual(['old/index.html'])
+  })
+
+  it('knows the written files of a folder that a handler chose when nothing is removed', async () => {
+    const { root } = await site()
+    let known: boolean | undefined
+    const move: SiteExtension = {
+      name: 'move',
+      setup: (bus) => {
+        bus.on('buildStarted', ({ config }) => void (config.outDir = 'moved'))
+        bus.on('buildCompleted', ({ outDir, outputs }) => void (known = outputs?.has(resolve(outDir, 'index.html'))))
+      },
+    }
+    await buildSite({ root, config: { title: 'Site', routeManifest: false, extensions: [move] }, removeStale: false })
+    expect(known).toBe(true)
   })
 
   it('renews its own robots.txt but not one that was put there', async () => {
