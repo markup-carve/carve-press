@@ -52,6 +52,27 @@ describe('htmlContent', () => {
     expect(htmlContent(html).body).toBe('<p>real</p><script>"</main>"</script><p>more</p>')
   })
 
+  it.each([
+    ['a custom element named like it', '<body><main-menu>Menu</main-menu><main><p>x</p></main></body>'],
+    ['a > inside an attribute', '<body><main data-label="a > b"><p>x</p></main></body>'],
+    ['a custom element named like a raw-text one', '<body><title-bar>Bar</title-bar><main><p>x</p></main></body>'],
+    ['tags spelled inside an attribute', `<body><p title="<main>"></p><main data-x='</main>' data-y=it's><p>x</p></main></body>`],
+    ['a commented closing tag in a template', '<body><template><!-- </template> --><main>fake</main></template><main><p>x</p></main></body>'],
+    ['a self-closing SVG title in a template', '<body><template><svg><title/></svg></template><main><p>x</p></main></body>'],
+    ['a closing custom element', '<body><main><p>x</p></main><main-menu>Menu</main-menu></body>'],
+  ])('finds main beside %s', (_label, html) => {
+    expect(htmlContent(html).body).toBe('<p>x</p>')
+  })
+
+  it('takes article and body past look-alikes too', () => {
+    expect(htmlContent('<body><article-list>l</article-list><article title=">"><p>x</p></article></body>').body).toBe('<p>x</p>')
+    expect(htmlContent('<body class="a > b"><p>x</p></body>').body).toBe('<p>x</p>')
+  })
+
+  it('counts body lines and offsets in a CRLF file', () => {
+    expect(htmlContent('<body>\r\n<main>\r\n<p>x</p></main>\r\n</body>')).toMatchObject({ body: '\r\n<p>x</p>', bodyLine: 2 })
+  })
+
   it('falls back to body, then to the whole input', () => {
     expect(htmlContent('<body><p>x</p></body>').body).toBe('<p>x</p>')
     expect(htmlContent('<p>x</p>').body).toBe('<p>x</p>')
@@ -59,6 +80,11 @@ describe('htmlContent', () => {
 })
 
 describe('convertPage', () => {
+  it('imports the article beside a custom element named like main', () => {
+    const { carve } = convertPage('<body><main-menu>Menu</main-menu><main><h1>Story</h1></main></body>', 'html')
+    expect(carve).toBe('= Story\n')
+  })
+
   // A round-trip render keeps frontmatter in <template>, and the recovered block can open with an attribute line.
   it.each([
     '{#doc .x}\n---yaml\ntitle: Kept\n---',

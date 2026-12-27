@@ -69,9 +69,9 @@ function publishedPaths(routes: Set<string>, { cleanUrls = true, files = [] }: P
   const published = new Set(files)
   for (const route of routes) published.add(outPathForRoute(route, cleanUrls))
   return (path) => {
-    if (routes.has(path)) return true
     const file = decodePath(path)?.slice(1)
     if (file === undefined) return false
+    if (routes.has(path)) return true
     if (file === '' || file.endsWith('/')) return published.has(`${file}index.html`)
     return published.has(file) || (cleanUrls && published.has(`${file}/index.html`))
   }
@@ -93,8 +93,9 @@ export function validateLinks(
   const dead: string[] = []
   for (const rendered of pages) {
     for (const match of rendered.html.matchAll(RE_HREF)) {
-      const href = decodeReferences(match[1]!)
-      if (!isInternal(href)) continue
+      const authored = match[1]!
+      const href = decodeReferences(authored)
+      if (!isInternal(href) || routes.has(routeWithoutHashOrQuery(stripBase(authored, base)))) continue
       const authoredHref = stripBase(href, base)
       if (!isPublished(routeWithoutHashOrQuery(authoredHref))) dead.push(`${rendered.page.relPath}: ${authoredHref}`)
     }

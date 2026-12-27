@@ -64,6 +64,11 @@ describe('validateLinks', () => {
     expect(check(`/docs${href}`, [route], '/docs/')).not.toThrow()
   })
 
+  it('wants a literal % escaped in a path it has to decode', () => {
+    expect(check('/AT&amp;T-100%25', ['/AT&T-100%'])).not.toThrow()
+    expect(check('/AT&amp;T-100%', ['/AT&T-100%'])).toThrow(/dead/)
+  })
+
   it('reports a dead link the way the author wrote it', () => {
     expect(check('/docs/a&amp;b%20c', ['/x'], '/docs/')).toThrow(/a\.crv: \/a&b%20c/)
   })
