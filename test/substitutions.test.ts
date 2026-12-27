@@ -15,6 +15,14 @@ async function stack(substitutions: object | undefined) {
 }
 
 describe('substitutions', () => {
+  it.each(['constructor', 'toString', 'hasOwnProperty'])('leaves the unknown token |%s| and warns', async (name) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const html = renderWithStack(`See |${name}|.\n`, await stack({ v: '1' }))
+    expect(html).toContain(`See |${name}|.`)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`unknown substitution "|${name}|"`))
+    warn.mockRestore()
+  })
+
   it('replaces a token in prose and honors the configured format', async () => {
     const extensions = await stack({
       phpversion: { value: '8.5', format: 'bold' },
