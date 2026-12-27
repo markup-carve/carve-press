@@ -257,6 +257,10 @@ describe('createShikiExtension', () => {
     ['the space before an inline comment', 'js', 'const /* [!code highlight] */x = 1', 'const x = 1'],
     ['a highlighted word', 'js', 'let foo = foo // [!code word:foo]', 'let foo = foo'],
     ['a highlighted word after a comment character', 'php', '#foo // [!code word:foo]', '#foo'],
+    ['a string beside a notation', 'js', 'const s = "[!code ++]"; // [!code highlight]', 'const s = "[!code ++]";'],
+    ['a comment kept beside a highlighted word', 'js', 'let foo = 1 // [!code word:foo]\nfoo++ // keep foo [!code highlight]', 'let foo = 1\nfoo++ // keep foo'],
+    ['an unknown notation', 'js', 'let a // [!code nope]', 'let a // [!code nope]'],
+    ['JSX without a spaced comment', 'jsx', 'const a = <p>{ /* [!code highlight] */ }</p>', 'const a = <p></p>'],
     ['JSX without its comment', 'jsx', 'const a = <p>{/* [!code highlight] */}</p>', 'const a = <p></p>'],
   ])('copies %s', (_label, lang, code, expected) => {
     expect(copied('```' + lang + '\n' + code + '\n```\n')).toBe(expected.replaceAll('<', '&lt;').replaceAll('>', '&gt;'))

@@ -475,59 +475,59 @@ function hastText(node: HastNode): string {
   return node.type === 'element' ? node.children.map(hastText).join('') : ''
 }
 
-/** What the highlighter takes for a notation comment, and a string it can mistake for one. */
-const COMMENT_TOKEN = /^\s*(?:<!--|\/\*|\/\/|["'#;%*]|--).*\[!code/
-const NOTATION_STRING = /^\s*(["']).*\[!code.*\1/
-
-interface AuthoredLine {
-  line: HastNode
-  tokens: { node: HastNode; text: string }[]
+/** The notation transformers' own record: `info` is the comment's opener, its text without consumed notation, and its closer. */
+interface NotationComment {
+  info: [string, string, string | undefined]
+  token: HastNode
+  isJsxStyle: boolean
 }
 
-function copiedLine(authored: string, { line, tokens }: AuthoredLine, shown: Set<HastNode>): string {
-  if (tokens.some(({ text }) => NOTATION_STRING.test(text))) return authored
-  if (!shown.has(line)) return ''
-  const left = new Set(line.type === 'element' ? line.children : [])
-  const consumed = tokens.map(({ node, text }) => !left.has(node as never) && COMMENT_TOKEN.test(text))
+/** A string the notation transformers take for a comment. */
+const NOTATION_STRING = /^\s*(["']).*\[!code.*\1/
+
+function copiedLine(authored: string, tokens: { node: HastNode; text: string }[], comments: Map<HastNode, NotationComment>): string {
+  const parts = tokens.map(({ text }) => text)
   let changed = false
-  const parts = tokens.map(({ node, text }, index) => {
-    if (left.has(node as never)) {
-      const shownText = hastText(node)
-      changed ||= shownText !== text
-      return shownText
-    }
-    // A JSX comment goes together with the braces around it.
-    const brace = (text.trim() === '{' && consumed[index + 1]) || (text.trim() === '}' && consumed[index - 1])
-    if (!consumed[index] && !brace) return text
+  tokens.forEach(({ node, text }, index) => {
+    const comment = comments.get(node)
+    if (comment === undefined || NOTATION_STRING.test(text)) return
+    const [open, left, close = ''] = comment.info
+    if (open.trim().length + left.length + close.trim().length >= text.trim().length) return
     changed = true
-    return /^\s*/.exec(text)![0]
+    const space = /^\s*/.exec(text)![0]
+    parts[index] = left === '' ? space : `${space}${open.trimStart()}${left}${close}`
+    if (left !== '' || !comment.isJsxStyle) return
+    parts[index - 1] = /^\s*/.exec(tokens[index - 1]!.text)![0]
+    parts[index] = ''
+    parts[index + 1] = ''
   })
   return changed ? parts.join('').trimEnd() : authored
 }
 
 /**
- * The copy payload is the authored code without the notation comments the
- * highlighter consumed; notation in a string is code.
+ * The copy payload is the authored code without the notation the highlighter
+ * consumed; notation in a string is code.
  */
 function copyPayload(source: string): { before: ShikiTransformer; after: ShikiTransformer; text(): string } {
-  let lines: AuthoredLine[] = []
+  let lines: { node: HastNode; text: string }[][] = []
   let payload = source
   return {
     before: {
       name: 'carve-press-copy-authored',
       code(code) {
         lines = code.children.flatMap((line) =>
-          line.type === 'element' ? [{ line, tokens: line.children.map((node) => ({ node, text: hastText(node) })) }] : [],
+          line.type === 'element' ? [line.children.map((node) => ({ node, text: hastText(node) }))] : [],
         )
       },
     },
     after: {
-      name: 'carve-press-copy-displayed',
+      name: 'carve-press-copy-consumed',
       code(code) {
-        const shown = new Set<HastNode>(code.children)
+        const data = code.data as { _shiki_notation?: NotationComment[] } | undefined
+        const comments = new Map((data?._shiki_notation ?? []).map((comment) => [comment.token, comment]))
         payload = source
           .split('\n')
-          .map((text, index) => (lines[index] === undefined ? text : copiedLine(text, lines[index], shown)))
+          .map((text, index) => copiedLine(text, lines[index] ?? [], comments))
           .join('\n')
       },
     },
