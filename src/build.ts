@@ -18,7 +18,7 @@ import {
   type ThemeLabels,
   type UserConfig,
 } from './config.js'
-import { discoverPages, type Page } from './content/discover.js'
+import { discoverPages, excludeMatcher, type Page } from './content/discover.js'
 import { outPathForRoute, routeKey } from './content/route.js'
 import { buildExtensionStack } from './render/extensions.js'
 import type { NormalizedIsland } from './render/islands.js'
@@ -210,6 +210,46 @@ async function copyEngineWithDependencies(engineDir: string, outputs: OutputFile
 }
 
 /** Returns the copied files, relative to `src`. */
+/**
+ * The pages below `srcDir` with their time of change. Undefined where a linked folder hides pages,
+ * since page discovery does not follow it.
+ */
+async function pageState(srcDir: string, srcExclude: string[], folder = ''): Promise<string[] | undefined> {
+  const isExcluded = excludeMatcher(srcExclude)
+  const isFolderExcluded = excludeMatcher(srcExclude.filter((glob) => glob.endsWith('**')))
+  const files: string[] = []
+  for (const entry of await readdir(resolve(srcDir, folder), { withFileTypes: true })) {
+    const relPath = folder + entry.name
+    const path = resolve(srcDir, relPath)
+    if (entry.isDirectory()) {
+      if (entry.name.startsWith('.')) continue
+      const below = await pageState(srcDir, srcExclude, `${relPath}/`)
+      if (below === undefined) return undefined
+      files.push(...below)
+    } else if (entry.isSymbolicLink() && !isFolderExcluded(`${relPath}/`) && !(await stat(path)).isFile()) {
+      return undefined
+    } else if (entry.name.endsWith('.crv') && !isExcluded(relPath)) {
+      files.push(`${relPath}:${(await stat(path, { bigint: true })).ctimeNs}`)
+    }
+  }
+  return files.sort()
+}
+
+/** The files below `dir` with their time of change; undefined where a link stands, which the build does not copy. */
+async function publicState(dir: string): Promise<string[] | undefined> {
+  const files: string[] = []
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = resolve(dir, entry.name)
+    if (entry.isSymbolicLink()) return undefined
+    if (entry.isDirectory()) {
+      const below = await publicState(path)
+      if (below === undefined) return undefined
+      files.push(...below)
+    } else files.push(`${path}:${(await stat(path, { bigint: true })).ctimeNs}`)
+  }
+  return files.sort()
+}
+
 async function copyDirectoryContents(src: string, dest: string, outputs: OutputFiles): Promise<string[]> {
   const copied: string[] = []
   const entries = await readdir(src, { withFileTypes: true })
@@ -806,7 +846,7 @@ export interface BuildOptions {
    * made every rebuild trigger the next one.
    */
   writeManifest?: boolean
-  /** Remove what earlier builds left in `outDir` and this one does not write. Default true. */
+  /** Remove what earlier builds of the same `srcDir` left in `outDir` and this one does not write. Default true. */
   removeStale?: boolean
 }
 
@@ -840,9 +880,18 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
   const srcDir = resolve(opts.root, config.srcDir)
   const outDir = resolve(opts.root, config.outDir)
   const publicDir = resolve(opts.root, config.publicDir)
-  await outputs.settle(outDir, [srcDir, publicDir])
+  await outputs.settle(outDir, srcDir, publicDir)
   run.outputs = outputs
-  const publicFiles = (await directoryExists(publicDir)) ? await copyDirectoryContents(publicDir, outDir, outputs) : []
+  const hasPublicDir = await directoryExists(publicDir)
+  // Undefined where the sources are in doubt, which a removal must not rest on.
+  const listSources = async (): Promise<string | undefined> => {
+    if ((await directoryExists(publicDir)) !== hasPublicDir || (!hasPublicDir && opts.config.publicDir !== undefined)) return undefined
+    const pages = await pageState(srcDir, config.srcExclude)
+    const publicFiles = hasPublicDir ? await publicState(publicDir) : []
+    return pages && publicFiles && JSON.stringify([pages, publicFiles])
+  }
+  const sourcesBefore = await listSources().catch(() => undefined)
+  const publicFiles = hasPublicDir ? await copyDirectoryContents(publicDir, outDir, outputs) : []
   const assets: AssetManifest = {}
   const hashAssets = config.assets.hash
   await writeThemeCss({
@@ -1056,7 +1105,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
   if (opts.writeManifest !== false) {
     await writeRouteManifest(opts.root, config.routeManifest, routes)
   }
-  const { removed, error: outputListError } = await outputs.finish()
+  const { removed, error: outputListError } = await outputs.finish(async () => pages.length > 0 && sourcesBefore !== undefined && (await listSources()) === sourcesBefore)
   const renderStats = renderCache?.stats ?? { rendered: rendered.length, reused: 0 }
   return {
     rendered,

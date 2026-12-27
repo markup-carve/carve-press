@@ -36,6 +36,12 @@ function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${body}$`)
 }
 
+/** Whether a path relative to `srcDir` matches one of the `srcExclude` globs. */
+export function excludeMatcher(srcExclude: string[]): (relPath: string) => boolean {
+  const excludes = srcExclude.map(globToRegExp)
+  return (relPath) => excludes.some((re) => re.test(relPath))
+}
+
 async function walk(dir: string, base: string, found: string[]): Promise<void> {
   let entries
   try {
@@ -65,7 +71,7 @@ export async function discoverPages(
 ): Promise<Page[]> {
   const relPaths: string[] = []
   await walk(srcDir, srcDir, relPaths)
-  const excludes = srcExclude.map(globToRegExp)
+  const isExcluded = excludeMatcher(srcExclude)
   // Sorted so build output, route order, and prev/next never depend on the
   // filesystem's readdir order.
   relPaths.sort()
@@ -84,7 +90,7 @@ export async function discoverPages(
   const pages: Page[] = []
   const seen = new Map<string, string>()
   for (const relPath of relPaths) {
-    if (excludes.some((re) => re.test(relPath))) continue
+    if (isExcluded(relPath)) continue
     const route = rewriteRoute(relPath, rewrites) ?? routeForPath(relPath)
     // Keyed on routeKey, not route: `foo.crv` and `foo/index.crv` yield
     // different routes but the same output file under cleanUrls, so comparing

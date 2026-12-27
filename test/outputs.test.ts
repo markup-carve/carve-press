@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { chmod, link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { hostname, tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { buildSite } from '../src/build.js'
 import { checkSite } from '../src/check.js'
@@ -71,8 +72,8 @@ describe('files of earlier builds', () => {
 
   it.each([
     ['missing', undefined],
-    ['no JSON', '{"format":1,"files":{"old.svg'],
-    ['of another format', JSON.stringify({ format: 2, files: {} })],
+    ['no JSON', '{"format":2,"sources":{"docs":{"old.svg'],
+    ['of another format', JSON.stringify({ format: 3, sources: {} })],
     ['holding a value that is no hash', '1'],
     ['holding a cut hash', '"ab12"'],
   ])('removes nothing when the list is %s', async (_, damaged) => {
@@ -344,5 +345,349 @@ describe('files of earlier builds', () => {
     await build()
     await build()
     expect(await robots()).toBe('mine')
+  })
+})
+
+describe('a build whose sources or output are not as expected', () => {
+  it('keeps the pages of a source folder that became a link', async () => {
+    const { root, build } = await site({ ...old, 'docs/s/b.crv': '# B\n', 'public/i/x.svg': '<svg/>' })
+    const at = (name: string): string => resolve(root, name)
+    await build()
+    await rename(at('docs'), at('real'))
+    await symlink(at('real'), at('docs'))
+    expect(await build()).toEqual([])
+    // The build does not read a linked folder below srcDir or publicDir.
+    await rename(at('real/s'), at('s'))
+    await symlink(at('s'), at('real/s'))
+    await rename(at('public/i'), at('i'))
+    await symlink(at('i'), at('public/i'))
+    expect(await build()).toEqual([])
+    await rm(at('real/s'))
+    expect(await build()).toEqual([])
+    await rm(at('public/i'))
+    expect(await build()).toEqual(['i/x.svg', 's/b/index.html'])
+  })
+
+  it('removes nothing when no page is left', async () => {
+    const { build, remove, write, out } = await site(old, { ignoreDeadLinks: true })
+    await build()
+    await removeOld(remove)
+    await remove('docs/index.crv')
+    expect(await build()).toEqual([])
+    expect(existsSync(out('old/index.html')) && existsSync(out('index.html'))).toBe(true)
+    await expect(build({ srcDir: 'dosc' })).rejects.toThrow('cannot read content directory')
+    await write('docs/index.crv', '# Home\n')
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  })
+
+  it('keeps a rewritten page whose folder became a link', async () => {
+    const { root, build } = await site({ 'docs/guide/s/b.crv': '# B\n', 'docs/guide/c.crv': '# C\n' }, { rewrites: { 'guide/*': 'reference/*' } })
+    await build()
+    await rename(resolve(root, 'docs/guide/s'), resolve(root, 's'))
+    await symlink(resolve(root, 's'), resolve(root, 'docs/guide/s'))
+    expect(await build()).toEqual([])
+  })
+
+  it('cleans up where srcDir is the project folder', async () => {
+    const { build, remove } = await site({ 'index.crv': '# H\n', 'old.crv': '# Old\n' }, { srcDir: '.', srcExclude: ['docs/**'] })
+    await build()
+    await remove('old.crv')
+    expect(await build()).toEqual(['old/index.html'])
+  })
+
+  it('cleans up although the output holds an excluded page file', async () => {
+    const { build, remove } = await site(
+      { 'index.crv': '# H\n', 'old.crv': '# Old\n', 'public/example.crv': 'x\n' },
+      { srcDir: '.', srcExclude: ['docs/**', 'dist/**', 'public/**'] },
+    )
+    await build()
+    await remove('old.crv')
+    expect(await build()).toEqual(['old/index.html'])
+  })
+
+  it.each([['group.crv', 'group.crv'], ['group', '**/page.crv']])('keeps the pages of the linked folder %s of which %s excludes a part', async (folder, glob) => {
+    const { root, build } = await site({ [`docs/${folder}/intro.crv`]: '# P\n' }, { srcExclude: [glob] })
+    await build()
+    await rename(resolve(root, `docs/${folder}`), resolve(root, 'moved'))
+    await symlink(resolve(root, 'moved'), resolve(root, `docs/${folder}`))
+    expect(await build()).toEqual([])
+  })
+
+  it('stores the list of an output folder that a build creates again behind a link', async () => {
+    const { root, build, write, remove } = await site({}, { outDir: 'alias/dist' })
+    await mkdir(resolve(root, 'real'))
+    await symlink(resolve(root, 'real'), resolve(root, 'alias'))
+    await build()
+    await rm(resolve(root, 'real/dist'), { recursive: true })
+    await write('docs/new.crv', '# New\n')
+    await build()
+    await remove('docs/new.crv')
+    expect(await build()).toEqual(['new/index.html'])
+  })
+
+  it('ignores a linked folder that is excluded as a whole', async () => {
+    const { root, build, remove } = await site(old, { srcExclude: ['drafts/**'] })
+    await mkdir(resolve(root, 'elsewhere'))
+    await symlink(resolve(root, 'elsewhere'), resolve(root, 'docs/drafts'))
+    await build()
+    await removeOld(remove)
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  })
+
+  it('waits for another process that updates the list and removes nothing then', async () => {
+    const { build, remove, list } = await site(old)
+    await build()
+    const file = await list()
+    await removeOld(remove)
+    const script = "const fs = require('fs'); setTimeout(() => { fs.appendFileSync(process.argv[1], ' '); fs.unlinkSync(process.argv[1] + '.lock') }, 2000)"
+    await writeFile(`${file}.lock`, String(process.pid))
+    const other = spawn(process.execPath, ['-e', script, file])
+    const ended = new Promise((done) => other.on('close', done))
+    expect(await build()).toEqual([])
+    await ended
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  }, 30_000)
+
+  it('takes over the lock of a process that is gone, but no other', async () => {
+    const { build, remove, list } = await site(old)
+    await build()
+    const lock = `${await list()}.lock`
+    await removeOld(remove)
+    const gone = spawnSync(process.execPath, ['-e', '']).pid
+    await writeFile(lock, `${hostname()}\n${gone}\nx`)
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+    await writeFile(lock, `${hostname()}\n${process.pid}\nx`)
+    await expect(build()).rejects.toThrow('another build holds the list')
+    await writeFile(lock, `elsewhere\n${gone}\nx`)
+    await expect(build()).rejects.toThrow('another build holds the list')
+  }, 90_000)
+
+  it('removes nothing when the configured publicDir does not exist', async () => {
+    const { root, build } = await site(old)
+    await build()
+    expect(await build({ publicDir: 'pubilc' })).toEqual([])
+    await rm(resolve(root, 'public'), { recursive: true })
+    expect(await build()).toEqual(['old.svg'])
+  })
+
+  it.each([
+    ['folder', 'file', 'public/x/y.txt', 'public/x', 'x/y.txt'],
+    ['file', 'folder', 'public/x', 'public/x/y.txt', 'x'],
+    ['file', 'page', 'public/x', 'docs/x.crv', 'x'],
+  ])('fails without a removal when a %s became a %s', async (_, __, before, after, left) => {
+    const { root, build, write, remove, out } = await site({ ...old, [before]: 'x' })
+    await build()
+    await rm(resolve(root, 'public/x'), { recursive: true })
+    await write(after, 'x\n')
+    await removeOld(remove)
+    await expect(build()).rejects.toThrow()
+    expect(existsSync(out(left)) && existsSync(out('old/index.html'))).toBe(true)
+  })
+
+  it('keeps a page that another build wrote while this one ran', async () => {
+    const { root, build, write, out } = await site()
+    await build()
+    let nested = false
+    const during: SiteExtension = {
+      name: 'during',
+      setup: (bus) =>
+        bus.on('buildCompleted', async () => {
+          if (nested) return
+          nested = true
+          await write('docs/new.crv', '# New\n')
+          await build()
+        }),
+    }
+    expect(await build({ extensions: [during] })).toEqual([])
+    expect(existsSync(out('new/index.html'))).toBe(true)
+    await rm(resolve(root, 'docs/new.crv'))
+    expect(await build()).toEqual(['new/index.html'])
+  })
+
+  it.each(['docs/old.crv', 'public/old.svg', 'docs/other.crv', 'docs/index.crv'])('removes nothing when %s changes while the build runs', async (name) => {
+    const { build, remove, write } = await site(old)
+    await build()
+    await removeOld(remove)
+    const during: SiteExtension = {
+      name: 'during',
+      setup: (bus) => bus.on('buildCompleted', async () => write(name, '# Home\n')),
+    }
+    expect(await build({ extensions: [during] })).toEqual([])
+    if (name !== 'docs/index.crv') await remove(name)
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  })
+
+  it.skipIf(process.platform === 'win32')('does not read a pipe that stands in the place of a file', async () => {
+    const { build, remove, out } = await site(old)
+    await build()
+    await removeOld(remove)
+    await rm(out('old.svg'))
+    execFileSync('mkfifo', [out('old.svg')])
+    expect(await build()).toEqual(['old/index.html'])
+    expect(existsSync(out('old.svg'))).toBe(true)
+  }, 20_000)
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('keeps a file it cannot read, and its entry', async () => {
+    const { build, remove, out } = await site(old)
+    await build()
+    await removeOld(remove)
+    await chmod(out('old.svg'), 0)
+    expect(await build()).toEqual(['old/index.html'])
+    await chmod(out('old.svg'), 0o644)
+    expect(await build()).toEqual(['old.svg'])
+  })
+})
+
+describe('builds of two source folders into one output folder', () => {
+  const two = { 'docs/a.crv': '# A\n', 'docs/b.crv': '# B\n', 'v1/index.crv': '# V1\n', 'v1/c.crv': '# C\n', 'v1/d.crv': '# D\n' }
+  const v1 = { srcDir: 'v1' }
+
+  it('removes a deleted or renamed page of its own source folder only', async () => {
+    const { root, build, remove, out } = await site(two)
+    expect([await build(), await build(v1)]).toEqual([[], []])
+    await remove('docs/a.crv')
+    await rename(resolve(root, 'docs/b.crv'), resolve(root, 'docs/b2.crv'))
+    expect(await build()).toEqual(['a/index.html', 'b/index.html'])
+    await remove('v1/c.crv')
+    await rename(resolve(root, 'v1/d.crv'), resolve(root, 'v1/d2.crv'))
+    expect(await build(v1)).toEqual(['c/index.html', 'd/index.html'])
+    expect(existsSync(out('b2/index.html')) && existsSync(out('d2/index.html'))).toBe(true)
+    expect([await build(), await build(v1)]).toEqual([[], []])
+  })
+
+  it('leaves a page that both write to the last writer', async () => {
+    const { build, write, remove, out } = await site({ ...two, 'v1/a.crv': '# Other A\n' })
+    await build()
+    await build(v1)
+    await remove('docs/a.crv')
+    expect(await build()).toEqual([])
+    expect(await readFile(out('a/index.html'), 'utf8')).toContain('Other A')
+    await write('docs/a.crv', '# A\n')
+    await build()
+    await remove('v1/a.crv')
+    expect(await build(v1)).toEqual([])
+    await remove('docs/a.crv')
+    expect(await build()).toEqual(['a/index.html'])
+  })
+
+  it('keeps a style sheet until neither source folder uses it', async () => {
+    const { build, write, out } = await site({ ...two, 'theme.css': 'a{}' })
+    const theme = { theme: { css: 'theme.css' } }
+    await build(theme)
+    await build({ ...v1, ...theme })
+    const sheet = (await readdir(out('.'), { recursive: true })).find((name) => /style\..*css$/.test(name))!
+    await write('theme.css', 'b{}')
+    expect(await build({ ...v1, ...theme })).toEqual([])
+    expect(await readFile(out('a/index.html'), 'utf8')).toContain(sheet)
+    expect(await build(theme)).toEqual([sheet])
+  })
+
+  it('knows what the other source folder wrote while this build ran', async () => {
+    const { build, write, out } = await site({ ...two, 'theme.css': 'a{}' })
+    const theme = { theme: { css: 'theme.css' } }
+    const during: SiteExtension = {
+      name: 'during',
+      setup: (bus) => bus.on('buildStarted', async () => void (await build({ ...v1, ...theme }))),
+    }
+    await build({ ...theme, extensions: [during] })
+    await write('theme.css', 'b{}')
+    expect(await build(theme)).toEqual([])
+    expect(await build({ ...v1, ...theme })).toHaveLength(1)
+    expect(existsSync(out('c/index.html'))).toBe(true)
+  })
+
+  it.each([['the same', 'x'], ['another', 'y']])('removes a file with two names and %s content after its last writer, as where case is ignored', async (_, content) => {
+    const { build, remove, out } = await site({ ...two, 'public/a.txt': 'x', 'other/b.txt': content })
+    const other = { ...v1, publicDir: 'other' }
+    await build()
+    await link(out('a.txt'), out('b.txt'))
+    await build(other)
+    await remove('public/a.txt')
+    expect(await build()).toEqual([])
+    await remove('other/b.txt')
+    expect(await build(other)).toEqual(['b.txt'])
+  })
+
+  it('keeps the entries of both builds when they run at the same time', async () => {
+    const { build, remove, lists } = await site(two)
+    await Promise.all([build(), build(v1)])
+    expect((await readdir(lists)).filter((name) => name.endsWith('.tmp'))).toEqual([])
+    await remove('docs/a.crv')
+    await remove('v1/c.crv')
+    expect([await build(), await build(v1)]).toEqual([['a/index.html'], ['c/index.html']])
+  })
+
+  it('keeps a file that a link of the other source folder leads to', async () => {
+    const { build, remove, out } = await site({ ...two, 'public/alias.txt': 'x', 'other/target.txt': 'x' })
+    const other = { ...v1, publicDir: 'other' }
+    await mkdir(out('.'), { recursive: true })
+    await writeFile(out('target.txt'), 'x')
+    await symlink('target.txt', out('alias.txt'))
+    await build()
+    await build(other)
+    await remove('public/alias.txt')
+    await build()
+    await remove('other/target.txt')
+    expect(await build(other)).toEqual([])
+    expect(await readFile(out('alias.txt'), 'utf8')).toBe('x')
+  })
+
+  it('leaves a file to its writer when an extension of the other build links to it', async () => {
+    const { build, remove, out } = await site({ ...two, 'public/l.txt': 'l', 'other/t.txt': 't' })
+    const other = { ...v1, publicDir: 'other' }
+    await build(other)
+    const relink: SiteExtension = {
+      name: 'relink',
+      setup: (bus) =>
+        bus.on('buildCompleted', async () => {
+          await rm(out('l.txt'))
+          await symlink('t.txt', out('l.txt'))
+        }),
+    }
+    await build({ extensions: [relink] })
+    await rm(out('l.txt'))
+    await remove('other/t.txt')
+    expect(await build(other)).toEqual(['t.txt'])
+  })
+
+  it('claims a file for neither build when something else changed it', async () => {
+    const { build, remove, out } = await site({ ...two, 'public/n.txt': 'y', 'other/n.txt': 'x' })
+    const other = { ...v1, publicDir: 'other' }
+    await build(other)
+    const restore: SiteExtension = {
+      name: 'restore',
+      setup: (bus) => bus.on('buildCompleted', async () => writeFile(out('n.txt'), 'x')),
+    }
+    await build({ extensions: [restore] })
+    await remove('other/n.txt')
+    expect(await build(other)).toEqual([])
+    expect(existsSync(out('n.txt'))).toBe(true)
+  })
+
+  it.each(['false', '[]', 'null'])('removes nothing when the list of another source folder is %s', async (damaged) => {
+    const { build, remove, list } = await site(old)
+    await build()
+    const file = await list()
+    await writeFile(file, (await readFile(file, 'utf8')).replace('"sources":{', `"sources":{"v1":${damaged},`))
+    await removeOld(remove)
+    expect(await build()).toEqual([])
+  })
+
+  it('renews the robots.txt that the other build wrote', async () => {
+    const { build, out } = await site(two)
+    await build()
+    await build({ ...v1, hostname: 'https://example.org' })
+    expect(await readFile(out('robots.txt'), 'utf8')).toContain('https://example.org/')
+  })
+
+  it('removes nothing of a list that does not name the source folder', async () => {
+    const { build, remove, out, list } = await site(old)
+    await build()
+    const file = await list()
+    const { sources } = JSON.parse(await readFile(file, 'utf8')) as { sources: Record<string, object> }
+    await writeFile(file, JSON.stringify({ format: 1, files: sources.docs }))
+    await removeOld(remove)
+    expect(await build()).toEqual([])
+    expect(existsSync(out('old/index.html'))).toBe(true)
   })
 })
