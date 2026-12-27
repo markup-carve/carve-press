@@ -26,12 +26,12 @@ export function publicPath(route: string, cleanUrls: boolean): string {
   return `${encodeRoute(route)}${cleanUrls || route.endsWith('/') ? '' : '.html'}`
 }
 
-/** Percent-decodes a URL path; one with a malformed escape is taken as written. */
-export function decodePath(path: string): string {
+/** Percent-decodes a URL path; undefined for a malformed escape, which a server rejects. */
+export function decodePath(path: string): string | undefined {
   try {
     return decodeURIComponent(path)
   } catch {
-    return path
+    return undefined
   }
 }
 
@@ -39,7 +39,7 @@ export function decodePath(path: string): string {
 export function publicLink(link: string, routes: ReadonlySet<string>, cleanUrls: boolean): string {
   if (cleanUrls) return link
   const path = /^[^?#]*/.exec(link)![0]
-  const route = decodePath(path)
+  const route = decodePath(path) ?? path
   if (!routes.has(route)) return link
   const encoded = path === route ? encodeRoute(path) : path
   return `${encoded}${route.endsWith('/') ? '' : '.html'}${link.slice(path.length)}`

@@ -69,16 +69,15 @@ describe('validateLinks', () => {
   })
 
   it('accepts public files and nothing beside them', () => {
-    const site = { files: ['logo.svg', 'files/a b.pdf', 'demo/index.html'] }
-    for (const href of ['/logo.svg', '/files/a%20b.pdf#page=2', '/demo/', '/demo']) expect(check(href, [], '/', site)).not.toThrow()
-    for (const href of ['/logo.png', '/files/', '/files']) expect(check(href, [], '/', site)).toThrow(/dead internal link/)
+    const site = { files: ['logo.svg', 'files/a b.pdf', 'demo/index.html', '100%.pdf'] }
+    for (const href of ['/logo.svg', '/files/a%20b.pdf#page=2', '/demo/', '/demo', '/100%25.pdf']) expect(check(href, [], '/', site)).not.toThrow()
+    for (const href of ['/logo.png', '/files/', '/files', '/100%.pdf']) expect(check(href, [], '/', site)).toThrow(/dead internal link/)
   })
 
-  it('checks links against .html files when clean URLs are off', () => {
+  it('accepts routes and .html files when clean URLs are off', () => {
     const site = { cleanUrls: false }
-    expect(check('/guide.html', ['/guide'], '/', site)).not.toThrow()
-    expect(check('/ref/', ['/ref/'], '/', site)).not.toThrow()
-    for (const href of ['/guide', '/guide/', '/ref']) expect(check(href, ['/guide', '/ref/'], '/', site)).toThrow(/dead/)
+    for (const href of ['/guide.html', '/guide', '/ref/']) expect(check(href, ['/guide', '/ref/'], '/', site)).not.toThrow()
+    for (const href of ['/guide/', '/ref']) expect(check(href, ['/guide', '/ref/'], '/', site)).toThrow(/dead/)
   })
 
   it('ignores protocol-relative links', () => {
