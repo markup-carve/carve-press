@@ -219,7 +219,11 @@ describe('files of earlier builds', () => {
     await removeOld(remove)
     const early: SiteExtension = {
       name: 'early',
-      setup: (bus) => bus.on('buildStarted', () => writeFile(resolve(root, 'dist/old.svg'), '<svg/>')),
+      setup: (bus) =>
+        bus.on('buildStarted', async ({ config }) => {
+          await writeFile(resolve(root, 'dist/old.svg'), '<svg/>')
+          config.publicDir = 'other'
+        }),
     }
     expect(await build({ extensions: [early] })).toEqual(['old/index.html'])
     expect(existsSync(out('old.svg'))).toBe(true)
@@ -251,6 +255,8 @@ describe('files of earlier builds', () => {
     }
     expect(await build({ extensions: [link] })).toEqual(['old/index.html'])
     expect(existsSync(out('alias.svg'))).toBe(true)
+    await rm(out('alias.svg'))
+    expect(await build()).toEqual(['old.svg'])
   })
 
   it('leaves it to a buildStarted handler to create the output folder', async () => {
@@ -262,6 +268,18 @@ describe('files of earlier builds', () => {
     }
     await build({ extensions: [prepare] })
     await removeOld(remove)
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  })
+
+  it('only adds to the list when a buildStarted handler points the output folder elsewhere', async () => {
+    const { root, build, remove } = await site(old)
+    await build({ outDir: 'real' })
+    await removeOld(remove)
+    const point: SiteExtension = {
+      name: 'point',
+      setup: (bus) => bus.on('buildStarted', () => symlink(resolve(root, 'real'), resolve(root, 'dist'))),
+    }
+    expect(await build({ extensions: [point] })).toEqual([])
     expect(await build()).toEqual(['old.svg', 'old/index.html'])
   })
 

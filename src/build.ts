@@ -825,19 +825,13 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
   const bus = new BuildEventBus()
   for (const extension of config.extensions) extension.setup(bus)
 
-  const loadOutputs = (): Promise<OutputFiles> =>
-    OutputFiles.load({
-      root: opts.root,
-      outDir: resolve(opts.root, config.outDir),
-      inputs: [resolve(opts.root, config.srcDir), resolve(opts.root, config.publicDir)],
-      tracked: opts.removeStale !== false,
-    })
   // Before any handler can write into the output folder.
-  let outputs = await loadOutputs()
-  const folders = [config.outDir, config.srcDir, config.publicDir].join('\0')
+  const outputs = await OutputFiles.load({
+    root: opts.root,
+    outDir: resolve(opts.root, config.outDir),
+    tracked: opts.removeStale !== false,
+  })
   await bus.emit('buildStarted', { config })
-  if ([config.outDir, config.srcDir, config.publicDir].join('\0') !== folders) outputs = await loadOutputs()
-  run.outputs = outputs
   const renderCacheBlocked = opts.renderCache?.requiresTrackedExtensions
     ? renderCacheBlocker(config, bus)
     : undefined
@@ -846,6 +840,8 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
   const srcDir = resolve(opts.root, config.srcDir)
   const outDir = resolve(opts.root, config.outDir)
   const publicDir = resolve(opts.root, config.publicDir)
+  await outputs.settle(outDir, [srcDir, publicDir])
+  run.outputs = outputs
   const publicFiles = (await directoryExists(publicDir)) ? await copyDirectoryContents(publicDir, outDir, outputs) : []
   const assets: AssetManifest = {}
   const hashAssets = config.assets.hash

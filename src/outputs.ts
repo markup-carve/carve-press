@@ -27,10 +27,9 @@ function pathBelow(dir: string, path: string): string | undefined {
   return below.split(sep).join('/')
 }
 
-/** The list of an output folder, by its real path, which is known once the folder exists. */
-async function listFile(root: string, outDir: string): Promise<string> {
-  const name = sha256(await realOrSelf(outDir)).slice(0, 16)
-  return resolve(root, `node_modules/.cache/carve-press/output-${name}.json`)
+/** The list of an output folder, by its real path. */
+function listFile(root: string, realOutDir: string): string {
+  return resolve(root, `node_modules/.cache/carve-press/output-${sha256(realOutDir).slice(0, 16)}.json`)
 }
 
 /** A list that is missing or damaged in any place counts as empty, so nothing is removed. */
@@ -75,24 +74,40 @@ export class OutputFiles {
   private readonly written = new Map<string, string | undefined>()
 
   private constructor(
-    private readonly outDir: string,
-    /** The project folder, or undefined when no list is kept. */
-    private readonly root: string | undefined,
-    private readonly previous: Map<string, string>,
-    private readonly stamps: Map<string, string | undefined> = new Map(),
+    private readonly root: string,
+    private outDir: string,
+    private realOutDir: string,
+    private previous: Map<string, string>,
+    private stamps: Map<string, string | undefined>,
+    private state: 'tracked' | 'moved' | 'off',
   ) {}
 
-  /** `tracked: false` neither reads nor writes the list. */
-  static async load(opts: { root: string; outDir: string; inputs: string[]; tracked: boolean }): Promise<OutputFiles> {
-    const outDir = await realOrSelf(opts.outDir)
-    const inputs = await Promise.all([opts.root, ...opts.inputs].map(realOrSelf))
-    // Where the output folder holds sources, a listed file can have become one.
-    const mixed = inputs.some((input) => input === outDir || pathBelow(outDir, input) !== undefined)
-    if (!opts.tracked || mixed) return new OutputFiles(opts.outDir, undefined, new Map())
-    const previous = await readList(await listFile(opts.root, opts.outDir), opts.outDir)
+  /** Takes stock of the output folder; `tracked: false` neither reads nor writes the list. */
+  static async load(opts: { root: string; outDir: string; tracked: boolean }): Promise<OutputFiles> {
+    const realOutDir = await realOrSelf(opts.outDir)
+    const previous = opts.tracked ? await readList(listFile(opts.root, realOutDir), opts.outDir) : new Map<string, string>()
     const stamps = new Map<string, string | undefined>()
     for (const below of previous.keys()) stamps.set(below, stamp(resolve(opts.outDir, below)))
-    return new OutputFiles(opts.outDir, opts.root, previous, stamps)
+    return new OutputFiles(opts.root, opts.outDir, realOutDir, previous, stamps, opts.tracked ? 'tracked' : 'off')
+  }
+
+  /** Call it once the handlers that may move a folder have run. */
+  async settle(outDir: string, inputs: string[]): Promise<void> {
+    if (this.state === 'off') return
+    this.outDir = outDir
+    const realOutDir = await realOrSelf(outDir)
+    const sources = await Promise.all([this.root, ...inputs].map(realOrSelf))
+    // Where the output folder holds sources, a listed file can have become one.
+    if (sources.some((source) => source === realOutDir || pathBelow(realOutDir, source) !== undefined)) {
+      this.state = 'off'
+      this.previous = new Map()
+    } else if (realOutDir !== this.realOutDir) {
+      // What the handlers wrote there is not known, so this build only adds to the list.
+      this.state = 'moved'
+      this.realOutDir = realOutDir
+      this.previous = await readList(listFile(this.root, realOutDir), outDir)
+      this.stamps = new Map()
+    }
   }
 
   /** Lists a file right after this build wrote or changed it; `path` is absolute. */
@@ -127,15 +142,21 @@ export class OutputFiles {
   /** Removes what earlier builds wrote and this one did not, then stores the new list. Call it once, after a successful build. */
   async finish(): Promise<{ removed: string[]; error?: Error }> {
     const removed: string[] = []
-    if (this.root === undefined) return { removed }
+    if (this.state === 'off') return { removed }
     const files = await this.writtenHashes()
+    if (this.state === 'moved') {
+      for (const [below, hash] of this.previous) if (!files.has(below)) files.set(below, hash)
+    }
     let current: Set<string | undefined> | undefined
     for (const [below, hash] of this.previous) {
       const path = resolve(this.outDir, below)
       if (this.written.has(below) || !(await this.isUnchanged(path))) continue
       // A file of this build can lead to it: a link, or another spelling where the file system ignores case.
       current ??= new Set([...this.written.keys()].map((name) => identity(resolve(this.outDir, name))))
-      if (current.has(identity(path))) continue
+      if (current.has(identity(path))) {
+        files.set(below, hash)
+        continue
+      }
       try {
         await unlink(path)
         removed.push(below)
@@ -150,7 +171,7 @@ export class OutputFiles {
 
   /** After a failed build, lists what it wrote beside the older files, so that a later build can remove either. */
   async fail(): Promise<void> {
-    if (this.root === undefined || this.written.size === 0) return
+    if (this.state === 'off' || this.written.size === 0) return
     await this.store(new Map([...this.previous, ...(await this.writtenHashes())]))
   }
 
@@ -168,7 +189,7 @@ export class OutputFiles {
   private async store(files: Map<string, string>): Promise<Error | undefined> {
     const sorted = [...files].sort(([a], [b]) => (a < b ? -1 : 1))
     try {
-      const file = await listFile(this.root!, this.outDir)
+      const file = listFile(this.root, await realOrSelf(this.outDir))
       await mkdir(dirname(file), { recursive: true })
       await writeFile(file, `${JSON.stringify({ format: FORMAT, files: Object.fromEntries(sorted) })}\n`, 'utf8')
       return undefined
