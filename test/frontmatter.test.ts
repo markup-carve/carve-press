@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { render } from '@markup-carve/carve'
+import { parse, render } from '@markup-carve/carve'
 import { splitFrontmatter } from '../src/content/frontmatter.js'
 import { SourceError } from '../src/errors.js'
 
@@ -175,6 +175,17 @@ describe('splitFrontmatter', () => {
     expect((caught as SourceError).srcPath).toBe('docs/index.md')
     expect((caught as SourceError).line).toBe(5)
     expect((caught as SourceError).message).toMatch(/^frontmatter:/)
+  })
+
+  // C2-B-161 and C2-B-164: one ASCII word, glued or after one space, and nothing else.
+  it.each(['---  yaml', '---\tyaml', '---x_y', '---x-y', '--- yaml json'])('leaves %j as text', (opener) => {
+    const source = `${opener}\ntitle: Visible\n---\n\n# Page\n`
+    expect(splitFrontmatter(source)).toEqual({ data: {}, body: source, bodyStartLine: 1 })
+    expect(parse(source).children[0]?.type).not.toBe('frontmatter')
+  })
+
+  it.each(['---', '---  ', '---yaml', '--- YAML\t', '---json\r'])('reads %j as an opener', (opener) => {
+    expect(splitFrontmatter(`${opener}\n{title: Kept}\n---\n`).data).toEqual({ title: 'Kept' })
   })
 
   it('throws on frontmatter that is not a YAML mapping', () => {

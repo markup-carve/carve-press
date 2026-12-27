@@ -10,6 +10,7 @@ interface AnyNode {
   type: string
   level?: number
   value?: string
+  glyph?: string
   attrs?: {
     id?: string
   }
@@ -32,6 +33,8 @@ export function isPermalink(node: { type: string; attrs?: object }): boolean {
 function textOf(node: AnyNode): string {
   if (isPermalink(node)) return ''
   if (node.type === 'text' || node.type === 'code') return node.value ?? ''
+  if (node.type === 'smart_punctuation') return node.glyph ?? ''
+  if (node.type === 'soft_break' || node.type === 'hard_break') return ' '
   return (node.children ?? []).map(textOf).join('')
 }
 

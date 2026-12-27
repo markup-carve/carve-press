@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve as resolvePath } from 'node:path'
 import {
   CarveInputError,
   includeDependencies,
+  parse,
   parseWithDiagnostics,
   positionOf,
   renderWithDocumentTransforms,
@@ -57,9 +58,12 @@ interface AnyNode {
   type: string
   level?: number
   value?: string
+  glyph?: string
   href?: string
   src?: string
   generatedId?: string
+  form?: string
+  pos?: { startLine: number }
   attrs?: { id?: string; keyValues?: [string, string][] }
   children?: AnyNode[]
 }
@@ -80,7 +84,30 @@ function searchText(node: AnyNode, out: string[]): void {
     out.push(node.value ?? '')
     return
   }
-  for (const child of node.children ?? []) searchText(child, out)
+  if (node.type === 'smart_punctuation') {
+    out.push(node.glyph ?? '')
+    return
+  }
+  if (node.type === 'soft_break' || node.type === 'hard_break') {
+    out.push(' ')
+    return
+  }
+  const first = out.length
+  let previous: AnyNode | undefined
+  for (const child of node.children ?? []) {
+    const at = out.length
+    searchText(child, out)
+    // The index joins the parts with spaces, which would split a word at its apostrophe.
+    if (at > first && out.length > at && (isWordPunctuation(previous) || isWordPunctuation(child))) {
+      out.splice(at - 1, 2, `${out[at - 1]}${out[at]}`)
+    }
+    previous = child
+  }
+}
+
+/** The search tokenizer splits at punctuation but not at a symbol such as an arrow, which needs the spaces. */
+function isWordPunctuation(node: AnyNode | undefined): boolean {
+  return node?.type === 'smart_punctuation' && /^\p{P}/u.test(node.glyph ?? '')
 }
 
 function firstH1(ast: Document): string | undefined {
@@ -269,31 +296,45 @@ function rewriteContentUrls(node: AnyNode, base: string): void {
   for (const child of childNodes(node)) rewriteContentUrls(child, base)
 }
 
+const LEGACY_INCLUDE = /^([ \t]*)%%[ \t]*@include:/
+
+/** Only a comment line was ever a directive: the same text in a code or comment block is content. */
+function rejectLegacyInclude(page: Page): void {
+  const lines = page.source.split('\n')
+  if (!lines.some((line) => LEGACY_INCLUDE.test(line))) return
+  const comments = new Set<number>()
+  const visit = (node: AnyNode): void => {
+    if (node.type === 'comment' && node.form === 'line' && node.pos !== undefined) comments.add(node.pos.startLine)
+    for (const child of childNodes(node)) visit(child)
+  }
+  visit(parse(page.source) as unknown as AnyNode)
+  lines.forEach((line, index) => {
+    const directive = LEGACY_INCLUDE.exec(line)
+    if (directive === null || !comments.has(index + 1)) return
+    throw new SourceError(
+      page.relPath,
+      index + page.bodyStartLine,
+      directive[1]!.length + 1,
+      '%% @include: is no longer expanded; use {{ path }}',
+    )
+  })
+}
+
 export function renderPage(page: Page, ctx: RenderContext): RenderedPage {
   const { value, paths } = trackImageReads(() => renderUntracked(page, ctx))
   return paths.length === 0 ? value : { ...value, assetFiles: paths }
 }
 
 function renderUntracked(page: Page, ctx: RenderContext): RenderedPage {
-  const legacyInclude = /(^|\n)([ \t]*)%%[ \t]*@include:/.exec(page.source)
-  if (legacyInclude !== null) {
-    const directiveOffset = legacyInclude.index + legacyInclude[1]!.length
-    const bodyLine = page.source.slice(0, directiveOffset).split('\n').length
-    throw new SourceError(
-      page.relPath,
-      bodyLine + page.bodyStartLine - 1,
-      legacyInclude[2]!.length + 1,
-      '%% @include: is no longer expanded; use {{ path }}',
-    )
-  }
+  enforceProfileMaxLength(page, ctx.profile)
+  rejectLegacyInclude(page)
 
   // Parse once: the base rewrite operates on the tree, and outline and search
   // read the same resolved document instead of parsing the page a second time.
-  enforceProfileMaxLength(page, ctx.profile)
   const stack = mergeStack(ctx.extensions)
   stack.beginPage()
   const root = ctx.includeRoots.at(-1)
-  const includeFiles: IncludeFile[] = []
+  const includePaths = new Set<string>()
   const parsed = parseWithDiagnostics(page.source, {
     ...(stack.options.extensions === undefined ? {} : { extensions: stack.options.extensions }),
     ...(root === undefined
@@ -306,8 +347,7 @@ function renderUntracked(page: Page, ctx: RenderContext): RenderedPage {
   const ast = parsed.tree
   for (const dependency of includeDependencies(ast)) {
     if (dependency.file === undefined || root === undefined) continue
-    const path = resolvePath(root, dependency.file)
-    if (!includeFiles.some((file) => file.path === path)) includeFiles.push({ path })
+    includePaths.add(resolvePath(root, dependency.file))
   }
   stack.prepare(ast)
   rewriteContentUrls(ast as unknown as AnyNode, ctx.base)
@@ -347,7 +387,7 @@ function renderUntracked(page: Page, ctx: RenderContext): RenderedPage {
     page,
     html,
     outline,
-    includeFiles,
+    includeFiles: [...includePaths].map((path) => ({ path })),
     searchDoc: {
       route: page.route,
       title,

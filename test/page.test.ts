@@ -108,6 +108,58 @@ describe('renderPage', () => {
     )
   })
 
+  it.each([
+    ['a code block', '```text\n%% @include: sample.crv\n```\n'],
+    ['a comment block', '%%%\n%% @include: sample.crv\n%%%\n'],
+    ['a raw block', '```=html\n%% @include: sample.crv\n```\n'],
+  ])('leaves the removed include spelling alone in %s', (_label, source) => {
+    expect(() => renderPage(page(`# T\n\n${source}`), ctx)).not.toThrow()
+  })
+
+  it('names the directive below an example of it', () => {
+    const source = '# T\n\n```\n%% @include: a.crv\n```\n\nText\n  %%@include: b.crv\n'
+    expect(() => renderPage(page(source), ctx)).toThrow(expect.objectContaining({ line: 11, column: 3 }))
+  })
+
+  it('keeps typographic punctuation in titles, outline and search text', () => {
+    const p = { ...page('# What\'s new...\n\nSay "*hi*" 1--2 don\'t.\n\nWait...\n\n## Don\'t\n'), frontmatter: {} }
+    const r = renderPage(p, ctx)
+    expect(r.searchDoc.title).toBe('What’s new…')
+    expect(r.outline.map((entry) => entry.title)).toEqual(['Don’t'])
+    expect(r.searchDoc.sections[0]?.heading).toBe('Don’t')
+    expect(r.searchDoc.text).toBe('What’s new… Say “hi” 1–2 don’t. Wait… Don’t')
+  })
+
+  it('keeps the words around an arrow apart in search text', () => {
+    const { searchDoc } = renderPage(page('# T\n\nsource-->destination and don\'t\n'), ctx)
+    expect(searchDoc.text).toContain('source → destination and don’t')
+  })
+
+  it('checks the profile length before it looks for the old include spelling', () => {
+    const source = `# T\n\n%% @include: a.crv\n${'x'.repeat(200_000)}\n`
+    expect(() => renderPage(page(source), { ...ctx, profile: 'comment' })).toThrow(/longer than the 100000 bytes/)
+  })
+
+  it('accepts an H1 of punctuation alone', () => {
+    expect(renderPage({ ...page('# ...\n'), frontmatter: {} }, ctx).searchDoc.title).toBe('…')
+  })
+
+  it('keeps the words of a continued heading apart', () => {
+    const r = renderPage({ ...page('# One\n  two\n\n## Three\n   four\n'), frontmatter: {} }, ctx)
+    expect(r.searchDoc.title).toBe('One two')
+    expect(r.outline[0]?.title).toBe('Three four')
+  })
+
+  it('lists a file included twice once, in order', async () => {
+    const dir = await mkdtemp(resolve(tmpdir(), 'cp-page-twice-'))
+    for (const name of ['a', 'b']) await writeFile(resolve(dir, `${name}.txt`), `${name}\n`)
+    const p: Page = { ...page('# T\n\n{{ b.txt }}\n\n{{ a.txt }}\n\n{{ b.txt }}\n'), srcPath: resolve(dir, 'start.crv') }
+    expect(renderPage(p, { ...ctx, includeRoots: [dir] }).includeFiles).toEqual([
+      { path: resolve(dir, 'b.txt') },
+      { path: resolve(dir, 'a.txt') },
+    ])
+  })
+
   it('expands standard nested includes with sections and heading shifts', async () => {
     const dir = await mkdtemp(resolve(tmpdir(), 'cp-page-standard-'))
     await mkdir(resolve(dir, 'chapters'))
