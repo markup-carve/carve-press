@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { stringify } from 'yaml'
 import { loadConfig } from './build.js'
 import { resolveConfig } from './config.js'
 import { routeForPath } from './content/route.js'
@@ -159,8 +160,7 @@ export async function newPage(
   await writeNewFile(
     path,
     `---
-title: ${title}
----
+${stringify({ title }, { lineWidth: 0 })}---
 
 # ${title}
 `,
