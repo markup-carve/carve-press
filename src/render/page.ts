@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve as resolvePath } from 'node:path'
 import {
   CarveInputError,
   includeDependencies,
+  parse,
   parseWithDiagnostics,
   positionOf,
   renderWithDocumentTransforms,
@@ -60,6 +61,8 @@ interface AnyNode {
   href?: string
   src?: string
   generatedId?: string
+  form?: string
+  pos?: { startLine: number }
   attrs?: { id?: string; keyValues?: [string, string][] }
   children?: AnyNode[]
 }
@@ -269,23 +272,37 @@ function rewriteContentUrls(node: AnyNode, base: string): void {
   for (const child of childNodes(node)) rewriteContentUrls(child, base)
 }
 
+const LEGACY_INCLUDE = /^([ \t]*)%%[ \t]*@include:/
+
+/** Only a comment line was ever a directive: the same text in a code or comment block is content. */
+function rejectLegacyInclude(page: Page): void {
+  const lines = page.source.split('\n')
+  if (!lines.some((line) => LEGACY_INCLUDE.test(line))) return
+  const comments = new Set<number>()
+  const visit = (node: AnyNode): void => {
+    if (node.type === 'comment' && node.form === 'line' && node.pos !== undefined) comments.add(node.pos.startLine)
+    for (const child of childNodes(node)) visit(child)
+  }
+  visit(parse(page.source) as unknown as AnyNode)
+  lines.forEach((line, index) => {
+    const directive = LEGACY_INCLUDE.exec(line)
+    if (directive === null || !comments.has(index + 1)) return
+    throw new SourceError(
+      page.relPath,
+      index + page.bodyStartLine,
+      directive[1]!.length + 1,
+      '%% @include: is no longer expanded; use {{ path }}',
+    )
+  })
+}
+
 export function renderPage(page: Page, ctx: RenderContext): RenderedPage {
   const { value, paths } = trackImageReads(() => renderUntracked(page, ctx))
   return paths.length === 0 ? value : { ...value, assetFiles: paths }
 }
 
 function renderUntracked(page: Page, ctx: RenderContext): RenderedPage {
-  const legacyInclude = /(^|\n)([ \t]*)%%[ \t]*@include:/.exec(page.source)
-  if (legacyInclude !== null) {
-    const directiveOffset = legacyInclude.index + legacyInclude[1]!.length
-    const bodyLine = page.source.slice(0, directiveOffset).split('\n').length
-    throw new SourceError(
-      page.relPath,
-      bodyLine + page.bodyStartLine - 1,
-      legacyInclude[2]!.length + 1,
-      '%% @include: is no longer expanded; use {{ path }}',
-    )
-  }
+  rejectLegacyInclude(page)
 
   // Parse once: the base rewrite operates on the tree, and outline and search
   // read the same resolved document instead of parsing the page a second time.

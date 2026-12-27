@@ -108,6 +108,19 @@ describe('renderPage', () => {
     )
   })
 
+  it.each([
+    ['a code block', '```text\n%% @include: sample.crv\n```\n'],
+    ['a comment block', '%%%\n%% @include: sample.crv\n%%%\n'],
+    ['a raw block', '```=html\n%% @include: sample.crv\n```\n'],
+  ])('leaves the removed include spelling alone in %s', (_label, source) => {
+    expect(() => renderPage(page(`# T\n\n${source}`), ctx)).not.toThrow()
+  })
+
+  it('names the directive below an example of it', () => {
+    const source = '# T\n\n```\n%% @include: a.crv\n```\n\nText\n  %%@include: b.crv\n'
+    expect(() => renderPage(page(source), ctx)).toThrow(expect.objectContaining({ line: 11, column: 3 }))
+  })
+
   it('expands standard nested includes with sections and heading shifts', async () => {
     const dir = await mkdtemp(resolve(tmpdir(), 'cp-page-standard-'))
     await mkdir(resolve(dir, 'chapters'))
