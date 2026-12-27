@@ -5,7 +5,9 @@ interface TextNode {
   level?: number
   value?: string
   glyph?: string
+  text?: string
   href?: string
+  options?: { code?: boolean | string; shift?: number }
   children?: TextNode[]
 }
 
@@ -27,7 +29,7 @@ function collect(node: TextNode, out: string[]): void {
     return
   }
   if (node.type === 'autolink') {
-    out.push((node.href ?? '').replace(/^mailto:/, ''))
+    out.push(node.text ?? node.href ?? '')
     return
   }
   for (const child of node.children ?? []) collect(child, out)
@@ -89,11 +91,14 @@ export function proseExcerpt(source: string, nodes = blocks(source)): string {
 
 /**
  * The plain text of the first H1, which titles a page without a frontmatter
- * title. Empty when an include comes first, since the H1 may be in that file.
+ * title. Empty when an include that can hold an H1 comes first.
  */
 export function headingTitle(nodes: TextNode[]): string | undefined {
   for (const node of nodes) {
-    if (node.type === 'include') return ''
+    if (node.type === 'include') {
+      if (node.options?.code || (node.options?.shift ?? 0) > 0) continue
+      return ''
+    }
     const title = node.type === 'heading' && node.level === 1 ? plain([node]) : headingTitle(node.children ?? [])
     if (title !== undefined) return title
   }

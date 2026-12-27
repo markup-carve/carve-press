@@ -112,6 +112,9 @@ describe('P2 site features', () => {
   it.each([
     ['# Install <https://example.com> today\n', 'Install https://example.com today'],
     ['# Ask <me@example.com>\n', 'Ask me@example.com'],
+    ['# Ask <mailto:me@example.com>\n', 'Ask mailto:me@example.com'],
+    ['{{ ../intro.crv @code }}\n\n# Real\n', 'Real'],
+    ['{{ ../intro.crv @shift:1 }}\n\n# Real\n', 'Real'],
     ['{{ ../intro.crv }}\n\n# Later\n', 'blog/a.crv'],
   ])('titles the blog card of a post that starts with %j', async (body, expected) => {
     const { root } = await site({
