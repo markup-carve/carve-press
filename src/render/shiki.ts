@@ -224,9 +224,11 @@ function reportCutShort(highlighter: Highlighter): Highlighter {
       const result = report(readScopes(line, state, limit))
       if (!result.stoppedEarly) return result
       // Shiki fails where these tokens end before the line or across the colored ones; single characters always fit.
+      let next = 0
       const tokens = Array.from({ length: line.length }, (_, at) => {
-        const scopes = (result.tokens.find((token) => at < token.endIndex) ?? result.tokens.at(-1))?.scopes ?? []
-        return { startIndex: at, endIndex: at + 1, scopes }
+        while (next < result.tokens.length && result.tokens[next]!.endIndex <= at) next += 1
+        // The part that was not read has no scopes, so a comment there does not count as a string.
+        return { startIndex: at, endIndex: at + 1, scopes: result.tokens[next]?.scopes ?? [] }
       })
       return { ...result, tokens }
     }
