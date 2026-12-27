@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, lstatSync, statSync } from 'node:fs'
-import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
+import { createReadStream, lstatSync, statSync, unlinkSync } from 'node:fs'
+import { lstat, mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { BuildError } from './errors.js'
 import { withLock } from './lock.js'
 import { sha256 } from './render-cache.js'
 
@@ -203,6 +204,8 @@ export class OutputFiles {
     try {
       return await this.inTurn(() => this.removeStale(mayRemove))
     } catch (error) {
+      // Without its entries, a later build of another source folder could remove a file of this one.
+      if (error instanceof BuildError) throw error
       return { removed: [], error: error instanceof Error ? error : new Error(String(error)) }
     }
   }
@@ -250,7 +253,9 @@ export class OutputFiles {
         continue
       }
       try {
-        await unlink(path)
+        // Another build writes its files before it waits for the lock.
+        if (stamp(path) !== this.stamps.get(below)) continue
+        unlinkSync(path)
         removed.push(below)
       } catch {
         // Still listed, so the next build tries again.

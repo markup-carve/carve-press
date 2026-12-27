@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { chmod, link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { chmod, link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { hostname, tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { buildSite } from '../src/build.js'
 import { checkSite } from '../src/check.js'
@@ -448,16 +448,19 @@ describe('a build whose sources or output are not as expected', () => {
     expect(await build()).toEqual(['old.svg', 'old/index.html'])
   }, 30_000)
 
-  it('takes over the lock of a process that is gone', async () => {
+  it('takes over the lock of a process that is gone, but no other', async () => {
     const { build, remove, list } = await site(old)
     await build()
     const lock = `${await list()}.lock`
     await removeOld(remove)
-    await writeFile(lock, String(spawnSync(process.execPath, ['-e', '']).pid))
-    const before = new Date(Date.now() - 120_000)
-    await utimes(lock, before, before)
+    const gone = spawnSync(process.execPath, ['-e', '']).pid
+    await writeFile(lock, `${hostname()}\n${gone}\nx`)
     expect(await build()).toEqual(['old.svg', 'old/index.html'])
-  })
+    await writeFile(lock, `${hostname()}\n${process.pid}\nx`)
+    await expect(build()).rejects.toThrow('another build holds the list')
+    await writeFile(lock, `elsewhere\n${gone}\nx`)
+    await expect(build()).rejects.toThrow('another build holds the list')
+  }, 90_000)
 
   it('removes nothing when the configured publicDir does not exist', async () => {
     const { root, build } = await site(old)
