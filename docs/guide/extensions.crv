@@ -29,7 +29,7 @@ A glossary term keeps its case in its id, so `:: HTTP` renders `id="gloss-HTTP"`
 | `rendererCreated` | `{ extensions }` | Add Carve render extensions (see [Render Extensions][]). |
 | `pageRendered` | `{ rendered, html }` | Post-process rendered HTML. |
 | `pageWritten` | `{ rendered, outPath }` | Track emitted files. |
-| `buildCompleted` | `{ rendered, outDir }` | Write derived artifacts. |
+| `buildCompleted` | `{ rendered, outDir, lastUpdated, outputs }` | Write derived artifacts. |
 
 ## Render Extensions
 
@@ -56,14 +56,18 @@ export function routeManifest(): SiteExtension {
   return {
     name: 'route-manifest',
     setup(bus) {
-      bus.on('buildCompleted', async ({ rendered, outDir }) => {
+      bus.on('buildCompleted', async ({ rendered, outDir, outputs }) => {
         const routes = rendered.map((page) => page.searchDoc.route)
-        await writeFile(resolve(outDir, 'routes.json'), JSON.stringify(routes, null, 2))
+        const path = resolve(outDir, 'routes.json')
+        await writeFile(path, JSON.stringify(routes, null, 2))
+        outputs?.add(path)
       }, 'route-manifest')
     },
   }
 }
 ```
+
+Pass each file you write to `outputs.add`. A later build then removes it when it no longer writes it (see [Deploying](/guide/deploying)).
 
 Built-in site extensions include `searchIndex`, `sitemap`, `llmsTxt`, `blog`, `feed`, and `redirects`.
 

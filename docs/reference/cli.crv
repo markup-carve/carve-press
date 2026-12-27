@@ -44,6 +44,8 @@ Run CarvePress with `carve-press <command> [options]`. If the first argument is 
 
 `build` stores each page's render in `node_modules/.cache/carve-press/render-cache.json` and reuses it while the page, its includes, the images it sizes and the site configuration are unchanged. The build prints how many pages it rendered and how many came from the cache. See [Configuration](/guide/configuration) for what invalidates it. `--no-cache` renders everything.
 
+The same folder holds the list of files that `build` and `dev` wrote, from which the next build removes what the site no longer has. `--no-cache` does not affect it. See [Deploying](/guide/deploying).
+
 ## Checking a Site
 
 `check` renders every page, lints it and its includes, and validates links, nav, sidebars, prev/next overrides and the route manifest, exactly as `build` does. The output goes to a temporary directory that is removed afterwards, so `outDir` and `routes.json` are left untouched. Any failure exits with a non-zero status, which makes it a pull-request gate:

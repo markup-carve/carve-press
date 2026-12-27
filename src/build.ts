@@ -36,6 +36,7 @@ import { importConfig } from './config-loader.js'
 import { BuildEventBus } from './events.js'
 import type { RedirectEntry } from './events.js'
 import { BuildError, SourceError } from './errors.js'
+import { OutputFiles } from './outputs.js'
 import { renderCacheBlocker, sha256, type RenderCache, type RenderStats } from './render-cache.js'
 
 const require = createRequire(import.meta.url)
@@ -60,6 +61,10 @@ export interface BuildResult {
   renderStats: RenderStats
   /** Why the render cache passed in was not used, when it was not. */
   renderCacheBlocked?: string
+  /** Files of earlier builds that this one removed, relative to `outDir`. */
+  removed: string[]
+  /** Why the list of written files could not be stored, when it could not. */
+  outputListError?: Error
 }
 
 export type { RenderCache, RenderStats } from './render-cache.js'
@@ -149,7 +154,8 @@ function withBrowserImports(source: string, destPath: string, imports: readonly 
 async function copyEngineRuntime(
   src: string,
   dest: string,
-  imports: readonly BrowserImport[] = [],
+  imports: readonly BrowserImport[],
+  outputs: OutputFiles,
   skip: readonly string[] = [],
 ): Promise<void> {
   const entries = await readdir(src, { withFileTypes: true })
@@ -159,7 +165,7 @@ async function copyEngineRuntime(
     const srcPath = resolve(src, entry.name)
     const destPath = resolve(dest, entry.name)
     if (entry.isDirectory()) {
-      await copyEngineRuntime(srcPath, destPath, imports)
+      await copyEngineRuntime(srcPath, destPath, imports, outputs)
     } else if (entry.isFile() && isEngineRuntimeFile(entry.name)) {
       await mkdir(dirname(destPath), { recursive: true })
       if (entry.name.endsWith('.js')) {
@@ -168,6 +174,7 @@ async function copyEngineRuntime(
       } else {
         await copyFile(srcPath, destPath)
       }
+      outputs.add(destPath)
     }
   }
 }
@@ -179,7 +186,7 @@ async function copyEngineRuntime(
  * packages are copied as ES modules under `assets/carve/vendor/` and every bare
  * import is rewritten to a relative path.
  */
-async function copyEngineWithDependencies(engineDir: string): Promise<void> {
+async function copyEngineWithDependencies(engineDir: string, outputs: OutputFiles): Promise<void> {
   const engineRequire = createRequire(resolve(carveEngineDistPath, 'index.js'))
   const parse5Cjs = engineRequire.resolve('parse5')
   const parse5Esm = resolve(dirname(parse5Cjs), '..')
@@ -197,13 +204,13 @@ async function copyEngineWithDependencies(engineDir: string): Promise<void> {
     }
   }
   const imports: BrowserImport[] = modules.map(({ specifier, target }) => ({ specifier, target }))
-  await copyEngineRuntime(carveEngineDistPath, engineDir, imports)
-  await copyEngineRuntime(parse5Esm, parse5Dir, imports, ['cjs'])
-  await copyEngineRuntime(entitiesEsm, entitiesDir, imports)
+  await copyEngineRuntime(carveEngineDistPath, engineDir, imports, outputs)
+  await copyEngineRuntime(parse5Esm, parse5Dir, imports, outputs, ['cjs'])
+  await copyEngineRuntime(entitiesEsm, entitiesDir, imports, outputs)
 }
 
 /** Returns the copied files, relative to `src`. */
-async function copyDirectoryContents(src: string, dest: string): Promise<string[]> {
+async function copyDirectoryContents(src: string, dest: string, outputs: OutputFiles): Promise<string[]> {
   const copied: string[] = []
   const entries = await readdir(src, { withFileTypes: true })
   await mkdir(dest, { recursive: true })
@@ -211,10 +218,11 @@ async function copyDirectoryContents(src: string, dest: string): Promise<string[
     const srcPath = resolve(src, entry.name)
     const destPath = resolve(dest, entry.name)
     if (entry.isDirectory()) {
-      for (const file of await copyDirectoryContents(srcPath, destPath)) copied.push(`${entry.name}/${file}`)
+      for (const file of await copyDirectoryContents(srcPath, destPath, outputs)) copied.push(`${entry.name}/${file}`)
     } else if (entry.isFile()) {
       await mkdir(dirname(destPath), { recursive: true })
       await copyFile(srcPath, destPath)
+      outputs.add(destPath)
       copied.push(entry.name)
     }
   }
@@ -242,11 +250,13 @@ async function emitAsset(
   content: string | Uint8Array,
   manifest: AssetManifest,
   hash: boolean,
+  outputs: OutputFiles,
 ): Promise<void> {
   const emitted = hashed(name, content, hash)
   const outPath = resolve(outDir, 'assets', emitted)
   await mkdir(dirname(outPath), { recursive: true })
   await writeFile(outPath, content)
+  outputs.add(outPath)
   manifest[name] = emitted
 }
 
@@ -257,6 +267,7 @@ async function writeThemeCss(opts: {
   extraCss?: string[]
   manifest: AssetManifest
   hash: boolean
+  outputs: OutputFiles
 }): Promise<void> {
   const source = opts.css === undefined ? defaultThemePath : resolve(opts.root, opts.css)
   const parts = [await readFile(source, 'utf8')]
@@ -264,19 +275,19 @@ async function writeThemeCss(opts: {
     parts.push(await readFile(resolve(opts.root, extra), 'utf8'))
   }
   const css = parts.join('\n')
-  await emitAsset(opts.outDir, 'style.css', css, opts.manifest, opts.hash)
+  await emitAsset(opts.outDir, 'style.css', css, opts.manifest, opts.hash, opts.outputs)
 }
 
-async function writeSearchScript(outDir: string, manifest: AssetManifest, hash: boolean): Promise<void> {
+async function writeSearchScript(outDir: string, manifest: AssetManifest, hash: boolean, outputs: OutputFiles): Promise<void> {
   const library = await readFile(miniSearchScriptPath)
-  await emitAsset(outDir, 'minisearch.js', library, manifest, hash)
+  await emitAsset(outDir, 'minisearch.js', library, manifest, hash, outputs)
   // The search client imports the library by name, so a hashed library has to
   // be renamed inside the importer too or the module simply fails to load.
   const client = (await readFile(defaultSearchScriptPath, 'utf8')).replace(
     "'./minisearch.js'",
     `'./${manifest['minisearch.js']}'`,
   )
-  await emitAsset(outDir, 'search.js', client, manifest, hash)
+  await emitAsset(outDir, 'search.js', client, manifest, hash, outputs)
 }
 
 function resolveMiniSearchScriptPath(): string {
@@ -575,6 +586,7 @@ async function writeIslandAssets(opts: {
   islands: Record<string, NormalizedIsland>
   manifest: AssetManifest
   hash: boolean
+  outputs: OutputFiles
 }): Promise<Record<string, string>> {
   const urls: Record<string, string> = {}
   for (const [name, island] of Object.entries(opts.islands)) {
@@ -587,41 +599,49 @@ async function writeIslandAssets(opts: {
       throw new BuildError(`island "${name}" module cannot be read: ${source}`, [reason])
     }
     const logical = `islands/${name}.js`
-    await emitAsset(opts.outDir, logical, content, opts.manifest, opts.hash)
+    await emitAsset(opts.outDir, logical, content, opts.manifest, opts.hash, opts.outputs)
     urls[name] = `${opts.base.replace(/\/$/, '')}/assets/${opts.manifest[logical]}`
   }
-  await emitAsset(opts.outDir, 'islands.js', await readFile(defaultIslandsScriptPath), opts.manifest, opts.hash)
+  await emitAsset(opts.outDir, 'islands.js', await readFile(defaultIslandsScriptPath), opts.manifest, opts.hash, opts.outputs)
   return urls
 }
 
-async function writeTableScrollScript(outDir: string, manifest: AssetManifest, hash: boolean): Promise<void> {
-  await emitAsset(outDir, 'table-scroll.js', await readFile(defaultTableScrollScriptPath), manifest, hash)
+async function writeTableScrollScript(outDir: string, manifest: AssetManifest, hash: boolean, outputs: OutputFiles): Promise<void> {
+  await emitAsset(outDir, 'table-scroll.js', await readFile(defaultTableScrollScriptPath), manifest, hash, outputs)
 }
 
-async function writeCodeCopyScript(outDir: string, manifest: AssetManifest, hash: boolean): Promise<void> {
-  await emitAsset(outDir, 'code-copy.js', await readFile(defaultCodeCopyScriptPath), manifest, hash)
+async function writeCodeCopyScript(outDir: string, manifest: AssetManifest, hash: boolean, outputs: OutputFiles): Promise<void> {
+  await emitAsset(outDir, 'code-copy.js', await readFile(defaultCodeCopyScriptPath), manifest, hash, outputs)
 }
 
-async function writeOutlineScript(outDir: string, manifest: AssetManifest, hash: boolean): Promise<void> {
-  await emitAsset(outDir, 'outline.js', await readFile(defaultOutlineScriptPath), manifest, hash)
+async function writeOutlineScript(outDir: string, manifest: AssetManifest, hash: boolean, outputs: OutputFiles): Promise<void> {
+  await emitAsset(outDir, 'outline.js', await readFile(defaultOutlineScriptPath), manifest, hash, outputs)
 }
 
-async function writeNavScript(outDir: string, manifest: AssetManifest, hash: boolean): Promise<void> {
-  await emitAsset(outDir, 'nav.js', await readFile(defaultNavScriptPath), manifest, hash)
+async function writeNavScript(outDir: string, manifest: AssetManifest, hash: boolean, outputs: OutputFiles): Promise<void> {
+  await emitAsset(outDir, 'nav.js', await readFile(defaultNavScriptPath), manifest, hash, outputs)
 }
 
-async function copyConfiguredPlaygroundAssets(outDir: string, playground: PlaygroundConfig): Promise<void> {
+async function copyConfiguredPlaygroundAssets(
+  outDir: string,
+  playground: PlaygroundConfig,
+  outputs: OutputFiles,
+): Promise<void> {
   const playgroundDir = resolve(outDir, 'assets/playground')
   if (playground.wasmEngine !== undefined) {
-    await copyDirectoryContents(playground.wasmEngine, resolve(playgroundDir, basename(playground.wasmEngine)))
+    await copyDirectoryContents(playground.wasmEngine, resolve(playgroundDir, basename(playground.wasmEngine)), outputs)
   }
   if (playground.mermaid !== undefined) {
     await mkdir(playgroundDir, { recursive: true })
-    await copyFile(playground.mermaid, resolve(playgroundDir, basename(playground.mermaid)))
+    const outPath = resolve(playgroundDir, basename(playground.mermaid))
+    await copyFile(playground.mermaid, outPath)
+    outputs.add(outPath)
   }
   if (playground.chart !== undefined) {
     await mkdir(playgroundDir, { recursive: true })
-    await copyFile(playground.chart, resolve(playgroundDir, basename(playground.chart)))
+    const outPath = resolve(playgroundDir, basename(playground.chart))
+    await copyFile(playground.chart, outPath)
+    outputs.add(outPath)
   }
 }
 
@@ -630,10 +650,11 @@ async function writePlaygroundAssets(
   playground: PlaygroundConfig,
   manifest: AssetManifest,
   hash: boolean,
+  outputs: OutputFiles,
 ): Promise<void> {
-  await emitAsset(outDir, 'playground.js', await readFile(defaultPlaygroundScriptPath), manifest, hash)
-  await copyEngineWithDependencies(resolve(outDir, 'assets/carve'))
-  await copyConfiguredPlaygroundAssets(outDir, playground)
+  await emitAsset(outDir, 'playground.js', await readFile(defaultPlaygroundScriptPath), manifest, hash, outputs)
+  await copyEngineWithDependencies(resolve(outDir, 'assets/carve'), outputs)
+  await copyConfiguredPlaygroundAssets(outDir, playground, outputs)
 }
 
 async function collectGitUpdatedTimes(root: string, srcDir: string): Promise<Map<string, Date>> {
@@ -785,6 +806,8 @@ export async function buildSite(opts: {
    * made every rebuild trigger the next one.
    */
   writeManifest?: boolean
+  /** Remove what earlier builds left in `outDir` and this one does not write. Default true. */
+  removeStale?: boolean
 }): Promise<BuildResult> {
   const config = resolveConfig(opts.config, opts.root)
   const bus = new BuildEventBus()
@@ -799,7 +822,13 @@ export async function buildSite(opts: {
   const srcDir = resolve(opts.root, config.srcDir)
   const outDir = resolve(opts.root, config.outDir)
   const publicDir = resolve(opts.root, config.publicDir)
-  const publicFiles = (await directoryExists(publicDir)) ? await copyDirectoryContents(publicDir, outDir) : []
+  const outputs = await OutputFiles.load({
+    root: opts.root,
+    outDir,
+    inputs: [srcDir, publicDir],
+    tracked: opts.removeStale !== false,
+  })
+  const publicFiles = (await directoryExists(publicDir)) ? await copyDirectoryContents(publicDir, outDir, outputs) : []
   const assets: AssetManifest = {}
   const hashAssets = config.assets.hash
   await writeThemeCss({
@@ -809,12 +838,13 @@ export async function buildSite(opts: {
     extraCss: config.theme.extraCss,
     manifest: assets,
     hash: hashAssets,
+    outputs,
   })
-  if (config.search !== false) await writeSearchScript(outDir, assets, hashAssets)
-  await writeTableScrollScript(outDir, assets, hashAssets)
-  await writeCodeCopyScript(outDir, assets, hashAssets)
-  await writeOutlineScript(outDir, assets, hashAssets)
-  await writeNavScript(outDir, assets, hashAssets)
+  if (config.search !== false) await writeSearchScript(outDir, assets, hashAssets, outputs)
+  await writeTableScrollScript(outDir, assets, hashAssets, outputs)
+  await writeCodeCopyScript(outDir, assets, hashAssets, outputs)
+  await writeOutlineScript(outDir, assets, hashAssets, outputs)
+  await writeNavScript(outDir, assets, hashAssets, outputs)
   const islandUrls =
     Object.keys(config.islands).length === 0
       ? {}
@@ -825,6 +855,7 @@ export async function buildSite(opts: {
           islands: config.islands,
           manifest: assets,
           hash: hashAssets,
+          outputs,
         })
 
   const discovered = await discoverPages(srcDir, config.srcExclude, config.rewrites)
@@ -886,7 +917,7 @@ export async function buildSite(opts: {
   // The 404 page is written outside the normal loop but gets the same layout,
   // so a playground that only appears there still needs the runtime shipped.
   if ([...rendered, notFoundRendered].some((result) => result.html.includes('<carve-playground'))) {
-    await writePlaygroundAssets(outDir, config.playground, assets, hashAssets)
+    await writePlaygroundAssets(outDir, config.playground, assets, hashAssets, outputs)
   }
 
   const expandedConfig: CarvePressConfig = {
@@ -979,6 +1010,7 @@ export async function buildSite(opts: {
     const outPath = resolve(outDir, outPathForRoute(result.page.route, config.cleanUrls))
     await mkdir(dirname(outPath), { recursive: true })
     await writeFile(outPath, html, 'utf8')
+    outputs.add(outPath)
     await bus.emit('pageWritten', { rendered: result, outPath })
   }
 
@@ -1004,11 +1036,13 @@ export async function buildSite(opts: {
   const notFoundOutPath = resolve(outDir, '404.html')
   await mkdir(dirname(notFoundOutPath), { recursive: true })
   await writeFile(notFoundOutPath, notFoundHtml, 'utf8')
+  outputs.add(notFoundOutPath)
 
-  await bus.emit('buildCompleted', { rendered, outDir, lastUpdated })
+  await bus.emit('buildCompleted', { rendered, outDir, lastUpdated, outputs })
   if (opts.writeManifest !== false) {
     await writeRouteManifest(opts.root, config.routeManifest, routes)
   }
+  const { removed, error: outputListError } = await outputs.finish()
   const renderStats = renderCache?.stats ?? { rendered: rendered.length, reused: 0 }
   return {
     rendered,
@@ -1016,5 +1050,7 @@ export async function buildSite(opts: {
     routes: [...routes],
     renderStats: { ...renderStats },
     ...(renderCacheBlocked === undefined ? {} : { renderCacheBlocked }),
+    removed,
+    ...(outputListError === undefined ? {} : { outputListError }),
   }
 }

@@ -50,7 +50,7 @@ export function llmsTxt(opts: LlmsTxtOptions = {}): SiteExtension {
       })
       bus.on(
         'buildCompleted',
-        async ({ rendered, outDir }) => {
+        async ({ rendered, outDir, outputs }) => {
           if (config === undefined) return
           const title = options.title === '' ? config.title : options.title
           const summary = options.summary === '' ? config.description : options.summary
@@ -67,6 +67,7 @@ export function llmsTxt(opts: LlmsTxtOptions = {}): SiteExtension {
           const outPath = resolve(outDir, options.filename)
           await mkdir(dirname(outPath), { recursive: true })
           await writeFile(outPath, `${lines.join('\n')}\n`, 'utf8')
+          outputs?.add(outPath)
         },
         'llms-txt',
       )

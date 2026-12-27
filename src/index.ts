@@ -68,6 +68,7 @@ export type { CheckResult } from './check.js'
 export type { FormatOptions, FormatResult } from './fmt.js'
 export type { ImportDiagnostic, ImportFormat, ImportOptions, ImportReport, ImportedPage } from './import.js'
 export type { BuildEvents } from './events.js'
+export type { OutputFiles } from './outputs.js'
 export type { FlatLink } from './nav.js'
 export type { Layout, LayoutContext } from './layout/doc.js'
 export type {

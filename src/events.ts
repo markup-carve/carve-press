@@ -1,6 +1,7 @@
 import type { CarvePressConfig } from './config.js'
 import type { Page } from './content/discover.js'
 import { BuildError, SourceError } from './errors.js'
+import type { OutputFiles } from './outputs.js'
 import type { RenderedPage } from './render/page.js'
 import type { PressExtension } from './render/press-extension.js'
 
@@ -21,8 +22,11 @@ export interface BuildEvents {
   /** `html` is mutable: a handler may post-process a page's output. */
   pageRendered: { rendered: RenderedPage; html: string }
   pageWritten: { rendered: RenderedPage; outPath: string }
-  /** `lastUpdated` is keyed by absolute source path; a page missing from it has no known time. */
-  buildCompleted: { rendered: RenderedPage[]; outDir: string; lastUpdated: Map<string, Date> }
+  /**
+   * `lastUpdated` is keyed by absolute source path; a page missing from it has no known time.
+   * A handler passes each file it writes to `outputs.add`, so that a later build can remove it.
+   */
+  buildCompleted: { rendered: RenderedPage[]; outDir: string; lastUpdated: Map<string, Date>; outputs?: OutputFiles }
 }
 
 type Handler<K extends keyof BuildEvents> = (payload: BuildEvents[K]) => void | Promise<void>

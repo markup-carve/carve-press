@@ -89,7 +89,7 @@ export function searchIndex(opts: SearchIndexOptions = {}): SiteExtension {
       })
       bus.on(
         'buildCompleted',
-        async ({ rendered, outDir }) => {
+        async ({ rendered, outDir, outputs }) => {
           const records = publicRenderedPages(rendered)
             .filter((page) => !excluded.has(page.searchDoc.route))
             .flatMap((page) => recordsFromPage(page, localePrefixFor(page.searchDoc.route, prefixes), cleanUrls))
@@ -97,6 +97,7 @@ export function searchIndex(opts: SearchIndexOptions = {}): SiteExtension {
           const outPath = resolve(outDir, 'assets', options.filename)
           await mkdir(dirname(outPath), { recursive: true })
           await writeFile(outPath, `${JSON.stringify(payload)}\n`, 'utf8')
+          outputs?.add(outPath)
         },
         'search-index',
       )
