@@ -363,6 +363,7 @@ describe('a build whose sources or output are not as expected', () => {
     await symlink(at('i'), at('public/i'))
     expect(await build()).toEqual([])
     await rm(at('real/s'))
+    expect(await build()).toEqual([])
     await rm(at('public/i'))
     expect(await build()).toEqual(['i/x.svg', 's/b/index.html'])
   })
@@ -379,32 +380,41 @@ describe('a build whose sources or output are not as expected', () => {
     expect(await build()).toEqual(['old.svg', 'old/index.html'])
   })
 
-  it('replaces a folder by a file of its name and the reverse', async () => {
-    const { root, build, remove, write } = await site({ 'public/x/y.txt': 'y' })
+  it('keeps a rewritten page whose folder became a link', async () => {
+    const { root, build } = await site({ 'docs/guide/s/b.crv': '# B\n', 'docs/guide/c.crv': '# C\n' }, { rewrites: { 'guide/*': 'reference/*' } })
     await build()
-    await rm(resolve(root, 'public/x'), { recursive: true })
-    await write('public/x', 'x')
-    expect(await build()).toEqual(['x/y.txt'])
-    await remove('public/x')
-    await write('public/x/y.txt', 'y')
-    expect(await build()).toEqual(['x'])
-    await rm(resolve(root, 'public/x'), { recursive: true })
-    await write('public/x', 'x')
-    await build()
-    await remove('public/x')
-    await write('docs/x.crv', '# X\n')
-    expect(await build()).toEqual(['x'])
+    await rename(resolve(root, 'docs/guide/s'), resolve(root, 's'))
+    await symlink(resolve(root, 's'), resolve(root, 'docs/guide/s'))
     expect(await build()).toEqual([])
   })
 
-  it('does not replace a folder that holds a file of someone else', async () => {
-    const { root, build, write, out } = await site({ 'public/x/y.txt': 'y' })
+  it('cleans up where srcDir is the project folder', async () => {
+    const { build, remove } = await site({ 'index.crv': '# H\n', 'old.crv': '# Old\n' }, { srcDir: '.', srcExclude: ['docs/**'] })
     await build()
-    await writeFile(out('x/own.txt'), 'mine')
+    await remove('old.crv')
+    expect(await build()).toEqual(['old/index.html'])
+  })
+
+  it('removes nothing when the configured publicDir does not exist', async () => {
+    const { root, build } = await site(old)
+    await build()
+    expect(await build({ publicDir: 'pubilc' })).toEqual([])
+    await rm(resolve(root, 'public'), { recursive: true })
+    expect(await build()).toEqual(['old.svg'])
+  })
+
+  it.each([
+    ['folder', 'file', 'public/x/y.txt', 'public/x', 'x/y.txt'],
+    ['file', 'folder', 'public/x', 'public/x/y.txt', 'x'],
+    ['file', 'page', 'public/x', 'docs/x.crv', 'x'],
+  ])('fails without a removal when a %s became a %s', async (_, __, before, after, left) => {
+    const { root, build, write, remove, out } = await site({ ...old, [before]: 'x' })
+    await build()
     await rm(resolve(root, 'public/x'), { recursive: true })
-    await write('public/x', 'x')
+    await write(after, 'x\n')
+    await removeOld(remove)
     await expect(build()).rejects.toThrow()
-    expect(existsSync(out('x/own.txt')) && existsSync(out('x/y.txt'))).toBe(true)
+    expect(existsSync(out(left)) && existsSync(out('old/index.html'))).toBe(true)
   })
 
   it('keeps a page that another build wrote while this one ran', async () => {
@@ -427,16 +437,16 @@ describe('a build whose sources or output are not as expected', () => {
     expect(await build()).toEqual(['new/index.html'])
   })
 
-  it.each(['docs/old.crv', 'public/old.svg', 'docs/other.crv'])('removes nothing when %s appears while the build runs', async (name) => {
+  it.each(['docs/old.crv', 'public/old.svg', 'docs/other.crv', 'docs/index.crv'])('removes nothing when %s changes while the build runs', async (name) => {
     const { build, remove, write } = await site(old)
     await build()
     await removeOld(remove)
     const during: SiteExtension = {
       name: 'during',
-      setup: (bus) => bus.on('buildCompleted', async () => write(name, 'x\n')),
+      setup: (bus) => bus.on('buildCompleted', async () => write(name, '# Home\n')),
     }
     expect(await build({ extensions: [during] })).toEqual([])
-    await remove(name)
+    if (name !== 'docs/index.crv') await remove(name)
     expect(await build()).toEqual(['old.svg', 'old/index.html'])
   })
 

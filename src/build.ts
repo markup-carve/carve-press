@@ -18,7 +18,7 @@ import {
   type ThemeLabels,
   type UserConfig,
 } from './config.js'
-import { discoverPages, listPageFiles, type Page } from './content/discover.js'
+import { discoverPages, type Page } from './content/discover.js'
 import { outPathForRoute, routeKey } from './content/route.js'
 import { buildExtensionStack } from './render/extensions.js'
 import type { NormalizedIsland } from './render/islands.js'
@@ -210,26 +210,43 @@ async function copyEngineWithDependencies(engineDir: string, outputs: OutputFile
 }
 
 /** Returns the copied files, relative to `src`. */
-async function listFiles(dir: string, prefix = ''): Promise<string[]> {
+/**
+ * The files below `dir` with their time of change, for `kind: 'pages'` only what page discovery
+ * looks at. Undefined where a link hides files that the build does not read.
+ */
+async function sourceState(dir: string, kind: 'pages' | 'public'): Promise<string[] | undefined> {
   const files: string[] = []
   for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) files.push(...(await listFiles(resolve(dir, entry.name), `${prefix}${entry.name}/`)))
-    else if (entry.isFile()) files.push(prefix + entry.name)
+    const path = resolve(dir, entry.name)
+    if (entry.isDirectory()) {
+      if (kind === 'pages' && entry.name.startsWith('.')) continue
+      const below = await sourceState(path, kind)
+      if (below === undefined) return undefined
+      files.push(...below)
+      continue
+    }
+    const isPage = entry.name.endsWith('.crv')
+    if (entry.isSymbolicLink() && (kind === 'public' || !isPage)) {
+      if (kind === 'public' || !(await stat(path)).isFile()) return undefined
+    }
+    if (kind === 'public' || isPage) files.push(`${path}:${(await stat(path, { bigint: true })).ctimeNs}`)
   }
-  return files
+  return files.sort()
 }
 
 async function copyDirectoryContents(src: string, dest: string, outputs: OutputFiles): Promise<string[]> {
   const copied: string[] = []
   const entries = await readdir(src, { withFileTypes: true })
-  await outputs.clearFor(dest, () => mkdir(dest, { recursive: true }))
+  await mkdir(dest, { recursive: true })
   for (const entry of entries) {
     const srcPath = resolve(src, entry.name)
     const destPath = resolve(dest, entry.name)
     if (entry.isDirectory()) {
       for (const file of await copyDirectoryContents(srcPath, destPath, outputs)) copied.push(`${entry.name}/${file}`)
     } else if (entry.isFile()) {
-      await outputs.write(destPath, () => copyFile(srcPath, destPath))
+      await mkdir(dirname(destPath), { recursive: true })
+      await copyFile(srcPath, destPath)
+      outputs.add(destPath)
       copied.push(entry.name)
     }
   }
@@ -849,11 +866,16 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
   const publicDir = resolve(opts.root, config.publicDir)
   await outputs.settle(outDir, srcDir, publicDir)
   run.outputs = outputs
-  // An editor or another build can add a source while this build runs.
-  const listSources = async (): Promise<string> =>
-    JSON.stringify([await listPageFiles(srcDir), (await directoryExists(publicDir)) ? (await listFiles(publicDir)).sort() : []])
-  const sourcesBefore = await listSources()
-  const publicFiles = (await directoryExists(publicDir)) ? await copyDirectoryContents(publicDir, outDir, outputs) : []
+  const hasPublicDir = await directoryExists(publicDir)
+  // Undefined where the sources are in doubt, which a removal must not rest on.
+  const listSources = async (): Promise<string | undefined> => {
+    if ((await directoryExists(publicDir)) !== hasPublicDir || (!hasPublicDir && opts.config.publicDir !== undefined)) return undefined
+    const pages = await sourceState(srcDir, 'pages')
+    const publicFiles = hasPublicDir ? await sourceState(publicDir, 'public') : []
+    return pages && publicFiles && JSON.stringify([pages, publicFiles])
+  }
+  const sourcesBefore = await listSources().catch(() => undefined)
+  const publicFiles = hasPublicDir ? await copyDirectoryContents(publicDir, outDir, outputs) : []
   const assets: AssetManifest = {}
   const hashAssets = config.assets.hash
   await writeThemeCss({
@@ -1033,10 +1055,9 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     })
 
     const outPath = resolve(outDir, outPathForRoute(result.page.route, config.cleanUrls))
-    await outputs.write(outPath, async () => {
-      await mkdir(dirname(outPath), { recursive: true })
-      await writeFile(outPath, html, 'utf8')
-    })
+    await mkdir(dirname(outPath), { recursive: true })
+    await writeFile(outPath, html, 'utf8')
+    outputs.add(outPath)
     await bus.emit('pageWritten', { rendered: result, outPath })
   }
 
@@ -1068,7 +1089,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
   if (opts.writeManifest !== false) {
     await writeRouteManifest(opts.root, config.routeManifest, routes)
   }
-  const { removed, error: outputListError } = await outputs.finish(async () => pages.length > 0 && (await listSources()) === sourcesBefore)
+  const { removed, error: outputListError } = await outputs.finish(async () => pages.length > 0 && sourcesBefore !== undefined && (await listSources()) === sourcesBefore)
   const renderStats = renderCache?.stats ?? { rendered: rendered.length, reused: 0 }
   return {
     rendered,

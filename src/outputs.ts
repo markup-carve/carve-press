@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, lstatSync, statSync } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, realpath, rename, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { sha256 } from './render-cache.js'
 
@@ -123,8 +123,6 @@ export class OutputFiles {
   /** What earlier builds of this source folder wrote. */
   private previous: Files = new Map()
   private source = ''
-  private inputs: string[] = []
-  private readonly replaced: string[] = []
 
   private constructor(
     private readonly root: string,
@@ -132,7 +130,7 @@ export class OutputFiles {
     private realOutDir: string,
     /** What builds of other source folders wrote; until `settle`, of every one. */
     private others: Map<string, Files>,
-    /** The list as it was when this build started. */
+    /** The list as last read, first when this build started. */
     private text: string | undefined,
     private stamps: Map<string, string | undefined>,
     private state: 'tracked' | 'moved' | 'off',
@@ -169,7 +167,6 @@ export class OutputFiles {
       this.stamps = new Map()
     }
     this.source = relative(this.root, srcDir).split(sep).join('/')
-    this.inputs = [srcDir, publicDir]
     this.previous = this.others.get(this.source) ?? new Map()
     this.others.delete(this.source)
   }
@@ -178,62 +175,6 @@ export class OutputFiles {
   add(path: string): void {
     const below = pathBelow(this.outDir, path)
     if (below !== undefined) this.written.set(below, stamp(path))
-  }
-
-  /** Runs `write` and lists the file; replaces an unchanged older file, or folder of such files, that is in the way. */
-  async write(path: string, write: () => Promise<unknown>): Promise<void> {
-    await this.clearFor(path, write)
-    this.add(path)
-  }
-
-  /** Runs `create`, which makes the file or folder `path`, and once more after what is in the way was removed. */
-  async clearFor(path: string, create: () => Promise<unknown>): Promise<void> {
-    try {
-      await create()
-    } catch (error) {
-      if (!(await this.makeWay(path))) throw error
-      await create()
-    }
-  }
-
-  private async makeWay(path: string): Promise<boolean> {
-    const below = pathBelow(this.outDir, path)
-    if (this.state !== 'tracked' || below === undefined) return false
-    const parts = below.split('/')
-    const files: string[] = []
-    const folders: string[] = []
-    for (let i = 1; i <= parts.length; i += 1) {
-      const parent = parts.slice(0, i).join('/')
-      const stats = await lstat(resolve(this.outDir, parent)).catch(() => undefined)
-      if (stats === undefined || stats.isDirectory()) continue
-      files.push(parent)
-      break
-    }
-    if (files.length === 0) {
-      const walk = async (folder: string): Promise<void> => {
-        folders.push(folder)
-        for (const entry of await readdir(resolve(this.outDir, folder), { withFileTypes: true })) {
-          if (entry.isDirectory()) await walk(`${folder}/${entry.name}`)
-          else files.push(`${folder}/${entry.name}`)
-        }
-      }
-      if (!(await lstat(path).catch(() => undefined))?.isDirectory()) return false
-      await walk(below)
-    }
-    for (const file of files) {
-      const isShared = [...this.others.values()].some((other) => other.has(file))
-      if (isShared || this.written.has(file) || !this.previous.has(file) || !(await this.isUnchanged(resolve(this.outDir, file)))) return false
-    }
-    for (const file of files) await unlink(resolve(this.outDir, file))
-    for (const folder of folders.reverse()) await rmdir(resolve(this.outDir, folder))
-    this.replaced.push(...files)
-    return true
-  }
-
-  /** Whether the source of a file lies behind a link that the build does not follow. */
-  private isBehindInputLink(below: string): boolean {
-    const parts = below.split('/')
-    return this.inputs.some((input) => parts.some((_, i) => isLink(resolve(input, ...parts.slice(0, i + 1)))))
   }
 
   /** Whether this build wrote the file. */
@@ -270,10 +211,10 @@ export class OutputFiles {
   }
 
   private async removeStale(mayRemove: () => Promise<boolean>): Promise<{ removed: string[]; error?: Error }> {
-    const removed = this.replaced.filter((file) => !this.written.has(file))
+    const removed: string[] = []
     const files = await this.writtenHashes()
-    const isChanged = await this.refresh()
-    const isKept = this.state === 'moved' || isChanged || !(await mayRemove().catch(() => false))
+    const isAllowed = await mayRemove().catch(() => false)
+    const isKept = (await this.refresh()) || this.state === 'moved' || !isAllowed
     if (isKept) {
       for (const [below, hash] of this.previous) if (!this.written.has(below)) files.set(below, hash)
     }
@@ -299,7 +240,7 @@ export class OutputFiles {
         if (isPlainFile(path) && (await contentHash(path)) === undefined) files.set(below, hash)
         continue
       }
-      if (inUse.has(identity(path)) || this.isBehindInputLink(below)) {
+      if (inUse.has(identity(path))) {
         files.set(below, hash)
         continue
       }
@@ -312,7 +253,6 @@ export class OutputFiles {
       }
     }
     const error = await this.store(files)
-    removed.sort()
     return error === undefined ? { removed } : { removed, error }
   }
 
@@ -329,6 +269,7 @@ export class OutputFiles {
   private async refresh(): Promise<boolean> {
     const text = await readText(listFile(this.root, this.realOutDir))
     if (text === this.text) return false
+    this.text = text
     const listed = parseList(text, this.outDir)
     if (listed.size > 0) {
       this.previous = listed.get(this.source) ?? new Map()
@@ -370,6 +311,8 @@ export class OutputFiles {
     try {
       const file = listFile(this.root, await realOrSelf(this.outDir))
       await mkdir(dirname(file), { recursive: true })
+      // Another process stored its list just now; that one stays.
+      if ((await readText(file)) !== this.text) return undefined
       const temporary = `${file}.${randomUUID()}.tmp`
       await writeFile(temporary, `${JSON.stringify({ format: FORMAT, sources: Object.fromEntries(listed) })}\n`, 'utf8')
       await rename(temporary, file)

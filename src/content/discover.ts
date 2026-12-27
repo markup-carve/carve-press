@@ -58,20 +58,17 @@ async function walk(dir: string, base: string, found: string[]): Promise<void> {
   }
 }
 
-/** The page files below `srcDir`, sorted, so that build output never depends on the readdir order. */
-export async function listPageFiles(srcDir: string): Promise<string[]> {
-  const relPaths: string[] = []
-  await walk(srcDir, srcDir, relPaths)
-  return relPaths.sort()
-}
-
 export async function discoverPages(
   srcDir: string,
   srcExclude: string[],
   rewrites: Record<string, string> = {},
 ): Promise<Page[]> {
-  const relPaths = await listPageFiles(srcDir)
+  const relPaths: string[] = []
+  await walk(srcDir, srcDir, relPaths)
   const excludes = srcExclude.map(globToRegExp)
+  // Sorted so build output, route order, and prev/next never depend on the
+  // filesystem's readdir order.
+  relPaths.sort()
 
   // A rewrite that matches nothing is a silent no-op otherwise, and the author
   // has no way to tell a typo from a page that moved.

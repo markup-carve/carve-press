@@ -13,9 +13,17 @@ Each `build` and each rebuild of `dev` removes the files that an earlier build o
 - it is not on the list, for example because you or another tool put it there
 - its content changed since the build wrote it
 - it is a symbolic link, or lies behind one
-- its source lies in a linked folder of `srcDir` or `publicDir`, which the build does not read
 
-Nothing is removed when the list is missing or damaged, as after `npm ci` or on the first build with this version; empty `outDir` once to get rid of older leftovers. The same holds when `outDir` contains the project folder, `srcDir` or `publicDir`. The same holds when a build fails or finds no page, and when a source file or the list changes while it runs; the next build then removes what is left over. A `publicDir` that does not exist counts as empty, so its files are removed. Where a folder of listed files stands in the place of a new file, or the reverse, the new one replaces it. Empty folders stay.
+Nothing is removed when:
+
+- the list is missing or damaged, as after `npm ci` or on the first build with this version; empty `outDir` once to get rid of older leftovers
+- `outDir` contains the project folder, `srcDir` or `publicDir`
+- the build fails or finds no page
+- a source file or the list changes while it runs; the next build then removes what is left over
+- `srcDir` holds a linked folder or `publicDir` a link, which the build does not read
+- the config names a `publicDir` that does not exist
+
+A build fails where a folder of the output stands in the place of a new file, or the reverse; delete that one first. Empty folders stay.
 
 Two builds of one project with a different `srcDir`, such as two versions, can share an `outDir`: each removes only its own files. A file that both write with different content belongs to the last build, which also decides `404.html`, the search index and the sitemap; one they write alike, such as the stylesheet, stays until neither build writes it. Other settings do not tell builds apart, so two builds of the same `srcDir`, for example with a different `srcExclude`, need an `outDir` each. After you rename `srcDir`, the pages of the old folder stay until you delete them.
 
