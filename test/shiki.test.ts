@@ -19,7 +19,7 @@ const customGrammar = {
 } satisfies LanguageRegistration
 
 const ext = await createShikiExtension({
-  langs: ['bash', 'js', 'jsx', 'php', 'vb'],
+  langs: ['bash', 'html', 'js', 'jsx', 'php', 'vb'],
   themes: { light: 'github-light', dark: 'github-dark' },
 })
 
@@ -265,6 +265,11 @@ describe('createShikiExtension', () => {
     ['a notation inside a template literal', 'js', 'const s = `\n// show [!code focus]\n`', 'const s = `\n// show [!code focus]\n`'],
     ['the end of a comment as written', 'js', 'let n = 0.5 // 50% [!code highlight]', 'let n = 0.5 // 50%'],
     ['a block comment that also held a notation', 'js', 'let n /* C# [!code highlight] */ = 1', 'let n /* C# */ = 1'],
+    ['the text after a notation', 'bash', 'echo hi # [!code highlight] note', 'echo hi # note'],
+    ['an indented comment with text after a notation', 'js', '  // [!code highlight] note', '  // note'],
+    ['quoted text of a page', 'html', '<p>\n"[!code ++]"\n</p>', '<p>\n"[!code ++]"\n</p>'],
+    ['a comment after an escaped word notation', 'js', 'const x = arr[0] // lookup [!code word:arr[0\\]]', 'const x = arr[0] // lookup'],
+    ['a second notation of the same kind', 'js', 'let x // text [!code ++] [!code ++]', 'let x // text [!code ++]'],
     ['an unknown notation', 'js', 'let a // [!code nope]', 'let a // [!code nope]'],
     ['JSX without a spaced comment', 'jsx', 'const a = <p>{ /* [!code highlight] */ }</p>', 'const a = <p></p>'],
     ['JSX without its comment', 'jsx', 'const a = <p>{/* [!code highlight] */}</p>', 'const a = <p></p>'],

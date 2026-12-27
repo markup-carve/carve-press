@@ -484,7 +484,29 @@ interface NotationComment {
 
 function isString(token: ThemedToken): boolean {
   const scopes = (token.explanation ?? []).flatMap((part) => part.scopes.map(({ scopeName }) => scopeName))
-  return scopes.some((name) => name.startsWith('string')) && !scopes.some((name) => name.startsWith('comment'))
+  if (scopes.some((name) => name.startsWith('comment'))) return false
+  return /^\s*["']/.test(token.content) || scopes.some((name) => name.startsWith('string'))
+}
+
+const NOTATION = /(\[!code (?:\\.|[^\]\\])+\])/
+
+/** The text of a comment without the notations that `left`, the highlighter's remainder, no longer has. */
+function withoutConsumed(body: string, left: string): string {
+  let out = ''
+  let at = 0
+  let gap = false
+  for (const part of body.split(NOTATION)) {
+    if (NOTATION.test(part) && !left.startsWith(part, at)) {
+      gap = true
+      continue
+    }
+    if (gap && /^(?:\s|$)/.test(part)) out = out.trimEnd()
+    gap = false
+    out += part
+    at += part.length
+  }
+  // The highlighter also drops an opener left alone at the end: `# text // [!code ++]`.
+  return out.trim() === left.trim() ? out : out.replace(/\s+(?:\/\/|--|[#;%])\s*$/, '')
 }
 
 function copiedLine(authored: string, tokens: { node: HastNode; text: string }[], comments: Map<HastNode, NotationComment>): string {
@@ -497,13 +519,9 @@ function copiedLine(authored: string, tokens: { node: HastNode; text: string }[]
     if (open.trim().length + left.length + close.trim().length >= text.trim().length) return
     changed = true
     const space = /^\s*/.exec(text)![0]
-    // The opener in front of a consumed notation goes with it: `# text // [!code ++]`.
+    const opener = `${space}${open.trim()}`
     parts[index] =
-      left === ''
-        ? space
-        : text.replace(/(?:\s+(?:\/\/|--|[#;%]))?\s*\[!code [^\]]+\]/g, (notation) =>
-            left.includes(notation.trim()) ? notation : '',
-          )
+      left === '' ? space : `${opener}${withoutConsumed(text.slice(opener.length, text.trimEnd().length - close.trim().length), left)}${close}`
     if (left !== '' || !comment.isJsxStyle) return
     parts[index - 1] = /^\s*/.exec(tokens[index - 1]!.text)![0]
     parts[index] = ''
