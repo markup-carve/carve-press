@@ -7,6 +7,7 @@ import { dirname, resolve } from 'node:path'
 import { buildSite } from '../src/build.js'
 import { checkSite } from '../src/check.js'
 import type { SiteExtension, UserConfig } from '../src/config.js'
+import { withLock } from '../src/lock.js'
 
 const roots: string[] = []
 
@@ -483,6 +484,35 @@ describe('a build whose sources or output are not as expected', () => {
     await writeFile(lock, `elsewhere\n${gone}\nx`)
     await expect(build()).rejects.toThrow('another build holds the list')
   }, 90_000)
+
+  it('gives the lock of a process that is gone to one waiter at a time', async () => {
+    const { root } = await site()
+    const gone = spawnSync(process.execPath, ['-e', '']).pid
+    let holders = 0
+    let most = 0
+    for (let round = 0; round < 20; round += 1) {
+      const lock = resolve(root, `${round}.lock`)
+      await writeFile(lock, `${hostname()}\n${gone}\nx`)
+      const hold = () =>
+        withLock(lock, async () => {
+          most = Math.max(most, (holders += 1))
+          await new Promise((done) => setTimeout(done, 1))
+          holders -= 1
+        })
+      await Promise.all(Array.from({ length: 12 }, hold))
+    }
+    expect(most).toBe(1)
+    expect((await readdir(root)).filter((name) => name.includes('.lock'))).toEqual([])
+  }, 30_000)
+
+  it('names both files when a process ended while it took over a lock', async () => {
+    const { root } = await site()
+    const lock = resolve(root, 'list.lock')
+    const gone = spawnSync(process.execPath, ['-e', '']).pid
+    await writeFile(lock, `${hostname()}\n${gone}\nx`)
+    await writeFile(`${lock}.takeover`, '')
+    await expect(withLock(lock, async () => undefined)).rejects.toMatchObject({ details: [`delete ${lock} and ${lock}.takeover if none is running`] })
+  }, 30_000)
 
   it('removes nothing when the configured publicDir does not exist', async () => {
     const { root, build } = await site(old)
