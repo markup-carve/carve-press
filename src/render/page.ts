@@ -15,7 +15,6 @@ import type { Page } from '../content/discover.js'
 import { publicLink } from '../content/route.js'
 import { isPermalink, outlineFromAst, type OutlineEntry } from '../outline.js'
 import { SourceError } from '../errors.js'
-import { withBase } from '../layout/shell.js'
 import { trackImageReads } from './images.js'
 import { mergeStack, takePendingError, type PressExtension } from './press-extension.js'
 
@@ -217,9 +216,9 @@ function rewriteUrl(value: string, base: string): string {
 
 /** Rewrites a link to a page; one the author already gave the base keeps it. */
 function rewriteHref(value: string, base: string, routes: ReadonlySet<string> | undefined): string {
-  if (routes === undefined) return rewriteUrl(value, base)
+  if (routes === undefined || !value.startsWith('/') || value.startsWith('//')) return rewriteUrl(value, base)
   const link = base !== '/' && value.startsWith(base) ? value.slice(base.length - 1) : value
-  return withBase(base, publicLink(link, routes, false))
+  return withContentBase(base, publicLink(link, routes, false))
 }
 
 function rewriteSrcset(value: string, base: string): string {

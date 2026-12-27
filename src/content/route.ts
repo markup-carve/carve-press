@@ -16,9 +16,14 @@ export function outPathForRoute(route: string, cleanUrls: boolean): string {
   return cleanUrls ? `${trimmed}/index.html` : `${trimmed}.html`
 }
 
+/** A route comes from a file name, where these characters are literal; in a URL they are syntax. */
+function encodeRoute(route: string): string {
+  return route.replace(/[%#]/g, encodeURIComponent)
+}
+
 /** The URL path a route is published under: its `.html` file when clean URLs are off. */
 export function publicPath(route: string, cleanUrls: boolean): string {
-  return cleanUrls || route.endsWith('/') ? route : `${route}.html`
+  return `${encodeRoute(route)}${cleanUrls || route.endsWith('/') ? '' : '.html'}`
 }
 
 /** Percent-decodes a URL path; one with a malformed escape is taken as written. */
@@ -34,7 +39,10 @@ export function decodePath(path: string): string {
 export function publicLink(link: string, routes: ReadonlySet<string>, cleanUrls: boolean): string {
   if (cleanUrls) return link
   const path = /^[^?#]*/.exec(link)![0]
-  return routes.has(decodePath(path)) ? `${publicPath(path, cleanUrls)}${link.slice(path.length)}` : link
+  const route = decodePath(path)
+  if (!routes.has(route)) return link
+  const encoded = path === route ? encodeRoute(path) : path
+  return `${encoded}${route.endsWith('/') ? '' : '.html'}${link.slice(path.length)}`
 }
 
 /**

@@ -6,6 +6,7 @@ import { buildSite } from '../src/build.js'
 import type { UserConfig } from '../src/config.js'
 import { headerNavHtml, sidebarHtml } from '../src/layout/doc.js'
 import { PersistentRenderCache } from '../src/render-cache.js'
+import { publicLink, publicPath } from '../src/content/route.js'
 import { llmsTxt } from '../src/extensions/llms-txt.js'
 import { sitemap } from '../src/extensions/sitemap.js'
 import { mapStaticRequest } from '../src/server.js'
@@ -89,6 +90,7 @@ describe('published URLs', () => {
     expect(guide).toContain('href="/docs/de/guide.html"')
     expect(await out(dir, 'index.html')).toContain('href="/docs/guide.html#start"')
     expect(await out(dir, 'old.html')).toContain('url=/docs/guide.html"')
+    expect(await out(dir, '_redirects')).toBe('/old /guide.html 301\n/old-ref /ref/ 301\n')
 
     const files = ['index.html', 'guide.html', 'v1.2.html', 'ref/index.html', 'de/guide.html', '404.html', 'old.html', 'old-ref.html', 'sitemap.xml', 'llms.txt', 'feed.xml']
     expect(await deadLinks(dir, false, files)).toEqual([])
@@ -103,6 +105,21 @@ describe('published URLs', () => {
     const files = ['index.html', 'guide/index.html', 'v1.2/index.html', 'ref/index.html', 'de/guide/index.html', 'old/index.html', 'sitemap.xml', 'llms.txt', 'feed.xml']
     expect(await deadLinks(dir, true, files)).toEqual([])
     expect(await out(dir, 'assets/search-index.json')).not.toContain('"url"')
+  })
+
+  it('escapes characters of a file name that mean something in a URL', () => {
+    expect(publicPath('/C#', false)).toBe('/C%23.html')
+    expect(publicPath('/100%', true)).toBe('/100%25')
+    const routes = new Set(['/C#', '/100%', '/ref/'])
+    expect(publicLink('/C%23#top', routes, false)).toBe('/C%23.html#top')
+    expect(publicLink('/100%', routes, false)).toBe('/100%25.html')
+    expect(publicLink('/ref%2F', routes, false)).toBe('/ref%2F')
+  })
+
+  it('keeps an internal link internal when it doubles the slash after the base', async () => {
+    const root = await site({ 'docs/index.crv': '# Home\n\n[G](/docs//guide.html)\n', 'docs/guide.crv': '# Guide\n' })
+    await buildSite({ root, config: { ...config(false), locales: {}, themeConfig: {}, redirects: {}, ignoreDeadLinks: true } })
+    expect(await out(resolve(root, 'out'), 'index.html')).toContain('<a href="/docs//guide.html">G</a>')
   })
 
   it('renders cached links again when a page they name appears', async () => {
