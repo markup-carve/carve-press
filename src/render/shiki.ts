@@ -220,7 +220,16 @@ function reportCutShort(highlighter: Highlighter): Highlighter {
     const tokenize = grammar.tokenizeLine2.bind(grammar)
     grammar.tokenizeLine2 = (...args) => report(tokenize(...args))
     const readScopes = grammar.tokenizeLine.bind(grammar)
-    grammar.tokenizeLine = (line, state, limit = LINE_TIME_LIMIT_MS) => report(readScopes(line, state, limit))
+    grammar.tokenizeLine = (line, state, limit = LINE_TIME_LIMIT_MS) => {
+      const result = report(readScopes(line, state, limit))
+      if (!result.stoppedEarly) return result
+      // Shiki fails where these tokens end before the line or across the colored ones; single characters always fit.
+      const tokens = Array.from({ length: line.length }, (_, at) => {
+        const scopes = (result.tokens.find((token) => at < token.endIndex) ?? result.tokens.at(-1))?.scopes ?? []
+        return { startIndex: at, endIndex: at + 1, scopes }
+      })
+      return { ...result, tokens }
+    }
   }
   return highlighter
 }

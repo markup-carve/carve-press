@@ -86,6 +86,15 @@ describe('PersistentRenderCache', () => {
     expect((await build(root)).renderStats).toEqual({ rendered: 0, reused: 3 })
   })
 
+  it('does not fail wherever in a line the time limit is reached', async () => {
+    const root = await site()
+    await writeFile(resolve(root, 'docs/other.crv'), '# Other\n\n```js\nconst a = "b" + `c${d}` // [!code ++]\nlet e = 1\n```\n')
+    for (let step = 200; step <= 10_200; step += 400) {
+      await buildSlowly(root, step)
+      expect((await page(root, 'other/index.html')).replace(/<[^>]*>/g, '')).toContain('const a = ')
+    }
+  })
+
   it('re-renders a page whose source changed, and only that page', async () => {
     const root = await site()
     await build(root)
