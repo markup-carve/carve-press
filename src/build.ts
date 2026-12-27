@@ -18,7 +18,7 @@ import {
   type ThemeLabels,
   type UserConfig,
 } from './config.js'
-import { discoverPages, type Page } from './content/discover.js'
+import { discoverPages, excludeMatcher, type Page } from './content/discover.js'
 import { outPathForRoute, routeKey } from './content/route.js'
 import { buildExtensionStack } from './render/extensions.js'
 import type { NormalizedIsland } from './render/islands.js'
@@ -211,25 +211,39 @@ async function copyEngineWithDependencies(engineDir: string, outputs: OutputFile
 
 /** Returns the copied files, relative to `src`. */
 /**
- * The files below `dir` with their time of change, for `kind: 'pages'` only what page discovery
- * looks at. Undefined where a link hides files that the build does not read.
+ * The pages below `srcDir` with their time of change. Undefined where a linked folder hides pages,
+ * since page discovery does not follow it.
  */
-async function sourceState(dir: string, kind: 'pages' | 'public'): Promise<string[] | undefined> {
+async function pageState(srcDir: string, isExcluded: (relPath: string) => boolean, folder = ''): Promise<string[] | undefined> {
+  const files: string[] = []
+  for (const entry of await readdir(resolve(srcDir, folder), { withFileTypes: true })) {
+    const relPath = folder + entry.name
+    const path = resolve(srcDir, relPath)
+    if (entry.isDirectory()) {
+      if (entry.name.startsWith('.')) continue
+      const below = await pageState(srcDir, isExcluded, `${relPath}/`)
+      if (below === undefined) return undefined
+      files.push(...below)
+    } else if (entry.isSymbolicLink() && !isExcluded(`${relPath}/page.crv`) && !(await stat(path)).isFile()) {
+      return undefined
+    } else if (entry.name.endsWith('.crv') && !isExcluded(relPath)) {
+      files.push(`${relPath}:${(await stat(path, { bigint: true })).ctimeNs}`)
+    }
+  }
+  return files.sort()
+}
+
+/** The files below `dir` with their time of change; undefined where a link stands, which the build does not copy. */
+async function publicState(dir: string): Promise<string[] | undefined> {
   const files: string[] = []
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const path = resolve(dir, entry.name)
+    if (entry.isSymbolicLink()) return undefined
     if (entry.isDirectory()) {
-      if (kind === 'pages' && entry.name.startsWith('.')) continue
-      const below = await sourceState(path, kind)
+      const below = await publicState(path)
       if (below === undefined) return undefined
       files.push(...below)
-      continue
-    }
-    const isPage = entry.name.endsWith('.crv')
-    if (entry.isSymbolicLink() && (kind === 'public' || !isPage)) {
-      if (kind === 'public' || !(await stat(path)).isFile()) return undefined
-    }
-    if (kind === 'public' || isPage) files.push(`${path}:${(await stat(path, { bigint: true })).ctimeNs}`)
+    } else files.push(`${path}:${(await stat(path, { bigint: true })).ctimeNs}`)
   }
   return files.sort()
 }
@@ -870,8 +884,8 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
   // Undefined where the sources are in doubt, which a removal must not rest on.
   const listSources = async (): Promise<string | undefined> => {
     if ((await directoryExists(publicDir)) !== hasPublicDir || (!hasPublicDir && opts.config.publicDir !== undefined)) return undefined
-    const pages = await sourceState(srcDir, 'pages')
-    const publicFiles = hasPublicDir ? await sourceState(publicDir, 'public') : []
+    const pages = await pageState(srcDir, excludeMatcher(config.srcExclude))
+    const publicFiles = hasPublicDir ? await publicState(publicDir) : []
     return pages && publicFiles && JSON.stringify([pages, publicFiles])
   }
   const sourcesBefore = await listSources().catch(() => undefined)

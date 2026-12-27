@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, lstatSync, statSync } from 'node:fs'
 import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { sha256 } from './render-cache.js'
 
 const FORMAT = 2
@@ -40,8 +40,14 @@ function isPlainFile(path: string): boolean {
   }
 }
 
+/** The real path, also of a folder that does not exist yet. */
 async function realOrSelf(path: string): Promise<string> {
-  return realpath(path).catch(() => path)
+  try {
+    return await realpath(path)
+  } catch {
+    const parent = dirname(path)
+    return parent === path ? path : resolve(await realOrSelf(parent), basename(path))
+  }
 }
 
 /** The slash-separated path of `path` below `dir`; undefined for `dir` itself and anything outside. */
@@ -244,6 +250,11 @@ export class OutputFiles {
         files.set(below, hash)
         continue
       }
+      // Another process may just have claimed the file.
+      if ((await readText(listFile(this.root, this.realOutDir))) !== this.text) {
+        files.set(below, hash)
+        continue
+      }
       try {
         await unlink(path)
         removed.push(below)
@@ -311,10 +322,10 @@ export class OutputFiles {
     try {
       const file = listFile(this.root, await realOrSelf(this.outDir))
       await mkdir(dirname(file), { recursive: true })
-      // Another process stored its list just now; that one stays.
-      if ((await readText(file)) !== this.text) return undefined
+      // Where another process stored its list just now, neither list is right, and an empty one removes nothing.
+      const stored = (await readText(file)) === this.text ? listed : []
       const temporary = `${file}.${randomUUID()}.tmp`
-      await writeFile(temporary, `${JSON.stringify({ format: FORMAT, sources: Object.fromEntries(listed) })}\n`, 'utf8')
+      await writeFile(temporary, `${JSON.stringify({ format: FORMAT, sources: Object.fromEntries(stored) })}\n`, 'utf8')
       await rename(temporary, file)
       return undefined
     } catch (error) {

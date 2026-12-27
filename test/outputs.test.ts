@@ -395,6 +395,36 @@ describe('a build whose sources or output are not as expected', () => {
     expect(await build()).toEqual(['old/index.html'])
   })
 
+  it('cleans up although the output holds an excluded page file', async () => {
+    const { build, remove } = await site(
+      { 'index.crv': '# H\n', 'old.crv': '# Old\n', 'public/example.crv': 'x\n' },
+      { srcDir: '.', srcExclude: ['docs/**', 'dist/**', 'public/**'] },
+    )
+    await build()
+    await remove('old.crv')
+    expect(await build()).toEqual(['old/index.html'])
+  })
+
+  it('keeps the pages of a linked folder that is named like a page', async () => {
+    const { root, build } = await site({ 'docs/group.crv/page.crv': '# P\n' }, { srcExclude: ['group.crv'] })
+    await build()
+    await rename(resolve(root, 'docs/group.crv'), resolve(root, 'group'))
+    await symlink(resolve(root, 'group'), resolve(root, 'docs/group.crv'))
+    expect(await build()).toEqual([])
+  })
+
+  it('stores the list of an output folder that a build creates again behind a link', async () => {
+    const { root, build, write, remove } = await site({}, { outDir: 'alias/dist' })
+    await mkdir(resolve(root, 'real'))
+    await symlink(resolve(root, 'real'), resolve(root, 'alias'))
+    await build()
+    await rm(resolve(root, 'real/dist'), { recursive: true })
+    await write('docs/new.crv', '# New\n')
+    await build()
+    await remove('docs/new.crv')
+    expect(await build()).toEqual(['new/index.html'])
+  })
+
   it('removes nothing when the configured publicDir does not exist', async () => {
     const { root, build } = await site(old)
     await build()
