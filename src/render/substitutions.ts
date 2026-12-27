@@ -23,7 +23,7 @@ function substituteText(node: TextNode, substitutions: SubstitutionMap, warned: 
     const token = match[0]
     const key = match[1]!
     const index = match.index ?? 0
-    const substitution = substitutions[key]
+    const substitution = Object.hasOwn(substitutions, key) ? substitutions[key] : undefined
 
     if (substitution === undefined) {
       if (!warned.has(key)) {

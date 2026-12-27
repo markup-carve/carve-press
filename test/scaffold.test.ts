@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
+import { splitFrontmatter } from '../src/content/frontmatter.js'
 import { initSite, newPage } from '../src/scaffold.js'
 
 describe('initSite', () => {
@@ -45,6 +46,22 @@ describe('newPage', () => {
     await expect(readFile(resolve(root, 'content/guide/routing.crv'), 'utf8')).resolves.toContain(
       'title: Routing',
     )
+  })
+
+  it.each([
+    ['Getting Started', 'title: Getting Started\n'],
+    ['Guide: Setup', 'title: "Guide: Setup"\n'],
+    ['Issue #42', 'title: "Issue #42"\n'],
+    ['true', 'title: "true"\n'],
+    [`It's "quoted" ${'and long '.repeat(20)}end`, 'title: It'],
+  ])('writes the title %j so that it reads back as given', async (title, line) => {
+    const root = await mkdtemp(resolve(tmpdir(), 'cp-new-yaml-'))
+    await writeFile(resolve(root, 'carve-press.config.js'), "export default { title: 'Docs' }\n")
+    const { path } = await newPage(root, 'sample', { title })
+    const source = await readFile(path, 'utf8')
+    expect(splitFrontmatter(source).data).toEqual({ title })
+    expect(source).toContain(line)
+    expect(source).toContain(`\n---\n\n# ${title}\n`)
   })
 
   it('uses an explicit title and refuses to overwrite', async () => {

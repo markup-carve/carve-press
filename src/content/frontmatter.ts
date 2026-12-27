@@ -3,7 +3,7 @@ import { SourceError } from '../errors.js'
 import { LineCounter, parseDocument } from 'yaml'
 
 /** Mirrors the engine's frontmatter recognition so both agree on what is metadata. */
-const RE_OPEN = /^---[ \t]*(\w*)\s*$/
+const RE_OPEN = /^---(?: ?[A-Za-z0-9]+)?\s*$/
 const RE_CLOSE = /^---\s*$/
 const RE_TYPED_OPEN = /^--- ?[A-Za-z0-9]+\s*$/
 const RE_ATTRIBUTE_START = /^[ \t]*\{/

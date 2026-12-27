@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import type { SiteExtension } from '../config.js'
 import type { Page } from '../content/discover.js'
-import { frontmatterExcerpt, proseExcerpt, regionExcerpt } from '../content/excerpt.js'
+import { blocks, frontmatterExcerpt, headingTitle, proseExcerpt, regionExcerpt } from '../content/excerpt.js'
 import { routeKey } from '../content/route.js'
 import { SourceError } from '../errors.js'
 
@@ -18,17 +18,13 @@ interface BlogPost {
   page: Page
   date: Date
   tags: string[]
+  /** Carve source of the card's title and teaser. */
+  title: string
   excerpt: string
 }
 
 function sourceError(page: Page, key: string): SourceError {
   return new SourceError(page.relPath, 1, 1, `frontmatter: invalid ${key}`)
-}
-
-function titleOf(page: Page): string {
-  return typeof page.frontmatter.title === 'string' && page.frontmatter.title !== ''
-    ? page.frontmatter.title
-    : page.relPath
 }
 
 function validDate(value: unknown): Date | undefined {
@@ -38,8 +34,25 @@ function validDate(value: unknown): Date | undefined {
   return new Date(time)
 }
 
-function excerptOf(page: Page): string {
-  return frontmatterExcerpt(page.frontmatter) ?? regionExcerpt(page.source) ?? proseExcerpt(page.source)
+/** Carve source for a literal text: a backslash takes the meaning from any ASCII punctuation (C2-I-010). */
+function literal(text: string): string {
+  return text.replace(/[!-/:-@[-`{-~]/g, '\\$&')
+}
+
+/** Text taken out of the parsed page is plain, so it goes into the listing as literal text. */
+function cardText(page: Page): { title: string; excerpt: string } {
+  let parsed: ReturnType<typeof blocks> | undefined
+  const nodes = () => (parsed ??= blocks(page.source))
+  const { title } = page.frontmatter
+  return {
+    title:
+      typeof title === 'string' && title !== ''
+        ? markdownEscape(title)
+        : literal(headingTitle(nodes()) || page.relPath),
+    excerpt:
+      frontmatterExcerpt(page.frontmatter) ??
+      literal(regionExcerpt(page.source) ?? proseExcerpt(page.source, nodes())),
+  }
 }
 
 function markdownEscape(value: string): string {
@@ -69,7 +82,7 @@ function listSource(title: string, description: string, posts: BlogPost[], route
     // A blank line after the heading is load-bearing: Carve folds the lines
     // directly below a heading into it, which ran the title, the date, and the
     // tags together as one oversized run-on line.
-    lines.push('{.blog-card}', '::: div', `## [${markdownEscape(titleOf(post.page))}](${post.page.route})`, '')
+    lines.push('{.blog-card}', '::: div', `## [${post.title}](${post.page.route})`, '')
     lines.push('{.blog-card__meta}', post.date.toISOString().slice(0, 10), '')
     if (post.tags.length > 0) {
       lines.push('{.blog-card__tags}')
@@ -123,7 +136,7 @@ export function blog(opts: Required<BlogOptions>): SiteExtension {
                 page,
                 date,
                 tags: tagValue === undefined ? [] : tagValue,
-                excerpt: excerptOf(page),
+                ...cardText(page),
               }
             })
             .filter((post) => post.page.frontmatter.draft !== true)

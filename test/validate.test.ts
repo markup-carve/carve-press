@@ -67,6 +67,8 @@ describe('validateLinks', () => {
   it('wants a literal % escaped in a path it has to decode', () => {
     expect(check('/AT&amp;T-100%25', ['/AT&T-100%'])).not.toThrow()
     expect(check('/AT&amp;T-100%', ['/AT&T-100%'])).toThrow(/dead/)
+    expect(check('/AT&amp;T%20Manual', ['/AT&T%20Manual'])).toThrow(/dead/)
+    expect(check('/AT&amp;T%2520Manual', ['/AT&T%20Manual'])).not.toThrow()
   })
 
   it('reports a dead link the way the author wrote it', () => {
@@ -82,6 +84,7 @@ describe('validateLinks', () => {
   it('accepts routes and .html files when clean URLs are off', () => {
     const site = { cleanUrls: false }
     for (const href of ['/guide.html', '/guide', '/ref/']) expect(check(href, ['/guide', '/ref/'], '/', site)).not.toThrow()
+    expect(check('/caf%C3%A9', ['/café'], '/', site)).toThrow(/dead/)
     for (const href of ['/guide/', '/ref']) expect(check(href, ['/guide', '/ref/'], '/', site)).toThrow(/dead/)
   })
 
