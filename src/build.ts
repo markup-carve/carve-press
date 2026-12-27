@@ -202,19 +202,23 @@ async function copyEngineWithDependencies(engineDir: string): Promise<void> {
   await copyEngineRuntime(entitiesEsm, entitiesDir, imports)
 }
 
-async function copyDirectoryContents(src: string, dest: string): Promise<void> {
+/** Returns the copied files, relative to `src`. */
+async function copyDirectoryContents(src: string, dest: string): Promise<string[]> {
+  const copied: string[] = []
   const entries = await readdir(src, { withFileTypes: true })
   await mkdir(dest, { recursive: true })
   for (const entry of entries) {
     const srcPath = resolve(src, entry.name)
     const destPath = resolve(dest, entry.name)
     if (entry.isDirectory()) {
-      await copyDirectoryContents(srcPath, destPath)
+      for (const file of await copyDirectoryContents(srcPath, destPath)) copied.push(`${entry.name}/${file}`)
     } else if (entry.isFile()) {
       await mkdir(dirname(destPath), { recursive: true })
       await copyFile(srcPath, destPath)
+      copied.push(entry.name)
     }
   }
+  return copied
 }
 
 
@@ -795,9 +799,7 @@ export async function buildSite(opts: {
   const srcDir = resolve(opts.root, config.srcDir)
   const outDir = resolve(opts.root, config.outDir)
   const publicDir = resolve(opts.root, config.publicDir)
-  if (await directoryExists(publicDir)) {
-    await copyDirectoryContents(publicDir, outDir)
-  }
+  const publicFiles = (await directoryExists(publicDir)) ? await copyDirectoryContents(publicDir, outDir) : []
   const assets: AssetManifest = {}
   const hashAssets = config.assets.hash
   await writeThemeCss({
@@ -912,8 +914,9 @@ export async function buildSite(opts: {
     validateNav(activeLocale(expandedConfig, prefix).themeConfig, routes)
   }
   validateCrossrefs(pages, opts.root, config.carve.lint)
-  validateLinks(rendered, routes, config.ignoreDeadLinks, config.base)
-  validateLinks([notFoundRendered], routes, config.ignoreDeadLinks, config.base)
+  const published = { cleanUrls: config.cleanUrls, files: publicFiles }
+  validateLinks(rendered, routes, config.ignoreDeadLinks, config.base, published)
+  validateLinks([notFoundRendered], routes, config.ignoreDeadLinks, config.base, published)
   validatePageNavOverrides(
     rendered.map((result) => {
       const meta = metas.get(result.page.srcPath) ?? pageMeta(result.page)

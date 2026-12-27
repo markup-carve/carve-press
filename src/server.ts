@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import { promises as fs } from 'node:fs'
-import { basename, extname, isAbsolute, relative, resolve } from 'node:path'
+import { extname, isAbsolute, relative, resolve } from 'node:path'
 import type { CarvePressConfig } from './config.js'
 
 export interface ResponseDescriptor {
@@ -130,7 +130,7 @@ export async function mapStaticRequest(
   candidates.push(direct)
   if (pathname.endsWith('/')) {
     candidates.push(resolve(root, `.${pathname}`, 'index.html'))
-  } else if (options.cleanUrls && extname(basename(pathname)) === '') {
+  } else if (options.cleanUrls) {
     candidates.push(resolve(root, `.${pathname}`, 'index.html'))
   }
 
