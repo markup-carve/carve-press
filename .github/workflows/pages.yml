@@ -12,7 +12,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  # The build is a required check, so pull requests must not replace each other's waiting run.
+  group: ${{ github.event_name == 'pull_request' && format('pages-{0}', github.ref) || 'pages' }}
   cancel-in-progress: false
 
 # Each job declares timeout-minutes so a hung step fails fast
