@@ -7,7 +7,7 @@ interface TextNode {
   glyph?: string
   text?: string
   href?: string
-  options?: { code?: boolean | string; shift?: number }
+  options?: { code?: boolean | string }
   children?: TextNode[]
 }
 
@@ -96,7 +96,7 @@ export function proseExcerpt(source: string, nodes = blocks(source)): string {
 export function headingTitle(nodes: TextNode[]): string | undefined {
   for (const node of nodes) {
     if (node.type === 'include') {
-      if (node.options?.code || (node.options?.shift ?? 0) > 0) continue
+      if (node.options?.code) continue
       return ''
     }
     const title = node.type === 'heading' && node.level === 1 ? plain([node]) : headingTitle(node.children ?? [])
