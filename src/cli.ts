@@ -174,7 +174,7 @@ async function commandImport(root: string, argv: string[]): Promise<void> {
 
 async function commandRoutes(root: string): Promise<void> {
   const config = resolveConfig(await loadConfig(root), root)
-  const pages = await discoverPages(resolve(root, config.srcDir), config.srcExclude)
+  const pages = await discoverPages(resolve(root, config.srcDir), config.srcExclude, config.rewrites)
   const width = Math.max(...pages.map((p) => p.route.length), 5)
   console.log(`${'ROUTE'.padEnd(width)}  SOURCE`)
   for (const page of pages) console.log(`${page.route.padEnd(width)}  ${page.relPath}`)
