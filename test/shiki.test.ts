@@ -236,6 +236,25 @@ describe('createShikiExtension', () => {
     expect(html).toContain('line diff add')
   })
 
+  const copied = (source: string): string =>
+    /<template data-code-block-copy>(.*?)<\/template>/s.exec(renderWithStack(source, [ext]))?.[1] ?? ''
+
+  it('copies notation-looking text inside a string', () => {
+    expect(copied('```js\nconst s = "// [!code ++]";\n```\n')).toBe('const s = "// [!code ++]";')
+  })
+
+  it('copies trailing spaces inside a template literal', () => {
+    expect(copied('```js\nconst s = `a   \nb`\n```\n')).toBe('const s = `a   \nb`')
+  })
+
+  it('copies the rest of a comment that also held a notation', () => {
+    expect(copied('```js\nlet a // keep [!code highlight]\n  let b\n```\n')).toBe('let a // keep\n  let b')
+  })
+
+  it('copies a language diff with its markers', () => {
+    expect(copied('{.diff}\n```js\n+let a // [!code focus]\n-let b\n let c\n```\n')).toBe('+let a\n-let b\n let c')
+  })
+
   it('copies a plain fence verbatim, notation-looking text included', () => {
     const html = renderWithStack('```text\nconst a = 1 // [!code ++]\n```\n', [ext])
     const copyText = /<template data-code-block-copy>(.*?)<\/template>/s.exec(html)?.[1] ?? ''

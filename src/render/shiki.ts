@@ -164,7 +164,6 @@ const NOTATION_TRANSFORMERS = [
   transformerNotationErrorLevel,
   transformerNotationWordHighlight,
 ]
-const NOTATION_COMMENT = /(?:\/\/|#|<!--|\/\*|--|;)\s*\[!code\s+([^\]]+)\](?:\s*(?:-->| \*\/))?/g
 
 type JsonLike = null | boolean | number | string | JsonLike[] | { [key: string]: JsonLike | undefined }
 
@@ -469,16 +468,41 @@ function lineHighlightTransformer(lines: Set<number>): ShikiTransformer {
   }
 }
 
+type HastNode = Parameters<NonNullable<ShikiTransformer['code']>>[0]['children'][number]
+
+function hastText(node: HastNode): string {
+  if (node.type === 'text') return node.value
+  return node.type === 'element' ? node.children.map(hastText).join('') : ''
+}
+
 /**
- * The notation comments are instructions to the renderer, not code. Copying a
- * snippet that still says `[!code ++]` pastes a syntax error into the reader's
- * editor, so the copy payload sheds them the same way the highlighter does.
+ * The copy payload is the code as displayed. The notation comments the
+ * highlighter consumed are gone from it, with the space that led up to them;
+ * notation it left alone, in a string for example, is code.
  */
-function stripNotationComments(content: string): string {
-  return content
-    .split('\n')
-    .map((line) => line.replace(NOTATION_COMMENT, '').trimEnd())
-    .join('\n')
+function copyPayload(): { before: ShikiTransformer; after: ShikiTransformer; text(): string } {
+  const authored = new Map<HastNode, string>()
+  let payload = ''
+  return {
+    before: {
+      name: 'carve-press-copy-authored',
+      code(code) {
+        for (const line of code.children) authored.set(line, hastText(line))
+      },
+    },
+    after: {
+      name: 'carve-press-copy-displayed',
+      code(code) {
+        payload = code.children
+          .map((line) => {
+            const text = hastText(line)
+            return text === authored.get(line) ? text : text.trimEnd()
+          })
+          .join('')
+      },
+    },
+    text: () => payload,
+  }
 }
 
 /**
@@ -492,12 +516,11 @@ const CHECK_ICON =
 
 function wrapCodeBlock(opts: {
   html: string
+  /** What the copy button copies. */
   content: string
   lang: string | undefined
   title?: string
   lineStart?: number
-  /** True only when the fence went through the transformers that consume them. */
-  notationConsumed?: boolean
   ctx?: ShikiRenderContext
 }): string {
   const escapeText = opts.ctx?.escapeHtml ?? escapeHtml
@@ -508,7 +531,7 @@ function wrapCodeBlock(opts: {
   const langAttr = opts.lang === undefined || opts.lang === '' ? '' : ` data-lang="${escapeValue(opts.lang)}"`
   const title = opts.title === undefined ? '' : `<div class="code-block__title">${escapeText(opts.title)}</div>`
   return `<div class="${classes.join(' ')}"${langAttr}${style}>${title}<button class="code-block__copy" type="button" aria-label="Copy code"><span class="code-block__copy-icon" aria-hidden="true">${COPY_ICON}</span><span class="code-block__copy-check" aria-hidden="true">${CHECK_ICON}</span></button><template data-code-block-copy>${escapeText(
-    opts.notationConsumed === true ? stripNotationComments(opts.content) : opts.content,
+    opts.content,
   )}</template>${opts.html}</div>`
 }
 
@@ -579,23 +602,25 @@ export async function createShikiHighlighter(opts: ShikiOptions): Promise<ShikiH
     // captures that block's markers while Shiki tokenizes. The cast bridges the
     // grammars' Shiki 4 typings to Shiki 1; the hooks it uses exist in both.
     const isLanguageDiff = directives?.classes?.includes('diff') === true
+    const copy = copyPayload()
     const html = highlighter.codeToHtml(content, {
       lang,
       themes: { light: opts.themes.light, dark: opts.themes.dark },
       defaultColor: 'light',
       transformers: [
+        copy.before,
         ...baseTransformers,
         lineHighlightTransformer(highlightedLines),
         ...(isLanguageDiff ? [diffCodeTransformer() as unknown as ShikiTransformer] : []),
+        copy.after,
       ],
     })
     return wrapCodeBlock({
       html: ctx === undefined ? html : mergeAttrsIntoPre(html, renderedAttrs, ctx),
-      content,
+      content: copy.text(),
       lang,
       title,
       lineStart,
-      notationConsumed: true,
       ctx,
     })
   }
