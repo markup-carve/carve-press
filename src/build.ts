@@ -834,9 +834,9 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     })
   // Before any handler can write into the output folder.
   let outputs = await loadOutputs()
-  const { outDir: configuredOutDir } = config
+  const folders = [config.outDir, config.srcDir, config.publicDir].join('\0')
   await bus.emit('buildStarted', { config })
-  if (config.outDir !== configuredOutDir) outputs = await loadOutputs()
+  if ([config.outDir, config.srcDir, config.publicDir].join('\0') !== folders) outputs = await loadOutputs()
   run.outputs = outputs
   const renderCacheBlocked = opts.renderCache?.requiresTrackedExtensions
     ? renderCacheBlocker(config, bus)

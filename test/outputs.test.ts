@@ -225,6 +225,46 @@ describe('files of earlier builds', () => {
     expect(existsSync(out('old.svg'))).toBe(true)
   })
 
+  it('looks at the folders a buildStarted handler sets', async () => {
+    const { build, remove, out } = await site({ 'public/sub/x.svg': '<svg/>' })
+    await build()
+    await remove('public/sub/x.svg')
+    const move: SiteExtension = {
+      name: 'move',
+      setup: (bus) => bus.on('buildStarted', ({ config }) => void (config.publicDir = 'dist/sub')),
+    }
+    expect(await build({ extensions: [move] })).toEqual([])
+    expect(existsSync(out('sub/x.svg'))).toBe(true)
+  })
+
+  it('keeps an old file that a new link leads to', async () => {
+    const { build, remove, out } = await site(old)
+    await build()
+    await removeOld(remove)
+    const link: SiteExtension = {
+      name: 'link',
+      setup: (bus) =>
+        bus.on('buildCompleted', async ({ outDir, outputs }) => {
+          await symlink('old.svg', resolve(outDir, 'alias.svg'))
+          outputs?.add(resolve(outDir, 'alias.svg'))
+        }),
+    }
+    expect(await build({ extensions: [link] })).toEqual(['old/index.html'])
+    expect(existsSync(out('alias.svg'))).toBe(true)
+  })
+
+  it('leaves it to a buildStarted handler to create the output folder', async () => {
+    const { root, build, remove } = await site(old)
+    await mkdir(resolve(root, 'real'))
+    const prepare: SiteExtension = {
+      name: 'prepare',
+      setup: (bus) => bus.on('buildStarted', () => symlink(resolve(root, 'real'), resolve(root, 'dist'))),
+    }
+    await build({ extensions: [prepare] })
+    await removeOld(remove)
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  })
+
   it('renews its own robots.txt but not one that was put there', async () => {
     const { build, out } = await site()
     const robots = () => readFile(out('robots.txt'), 'utf8')

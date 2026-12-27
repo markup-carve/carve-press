@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createReadStream, lstatSync } from 'node:fs'
+import { createReadStream, lstatSync, statSync } from 'node:fs'
 import { lstat, mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { sha256 } from './render-cache.js'
@@ -27,6 +27,12 @@ function pathBelow(dir: string, path: string): string | undefined {
   return below.split(sep).join('/')
 }
 
+/** The list of an output folder, by its real path, which is known once the folder exists. */
+async function listFile(root: string, outDir: string): Promise<string> {
+  const name = sha256(await realOrSelf(outDir)).slice(0, 16)
+  return resolve(root, `node_modules/.cache/carve-press/output-${name}.json`)
+}
+
 /** A list that is missing or damaged in any place counts as empty, so nothing is removed. */
 async function readList(file: string, outDir: string): Promise<Map<string, string>> {
   try {
@@ -37,6 +43,16 @@ async function readList(file: string, outDir: string): Promise<Map<string, strin
     return valid ? new Map(files as [string, string][]) : new Map()
   } catch {
     return new Map()
+  }
+}
+
+/** Names the file a path leads to, also through a link or in another spelling. */
+function identity(path: string): string | undefined {
+  try {
+    const { dev, ino } = statSync(path, { bigint: true })
+    return `${dev}:${ino}`
+  } catch {
+    return undefined
   }
 }
 
@@ -60,25 +76,23 @@ export class OutputFiles {
 
   private constructor(
     private readonly outDir: string,
-    private readonly file: string | undefined,
+    /** The project folder, or undefined when no list is kept. */
+    private readonly root: string | undefined,
     private readonly previous: Map<string, string>,
     private readonly stamps: Map<string, string | undefined> = new Map(),
   ) {}
 
   /** `tracked: false` neither reads nor writes the list. */
   static async load(opts: { root: string; outDir: string; inputs: string[]; tracked: boolean }): Promise<OutputFiles> {
-    // The real path is known only once the folder exists.
-    if (opts.tracked) await mkdir(opts.outDir, { recursive: true })
     const outDir = await realOrSelf(opts.outDir)
     const inputs = await Promise.all([opts.root, ...opts.inputs].map(realOrSelf))
     // Where the output folder holds sources, a listed file can have become one.
     const mixed = inputs.some((input) => input === outDir || pathBelow(outDir, input) !== undefined)
     if (!opts.tracked || mixed) return new OutputFiles(opts.outDir, undefined, new Map())
-    const file = resolve(opts.root, `node_modules/.cache/carve-press/output-${sha256(outDir).slice(0, 16)}.json`)
-    const previous = await readList(file, opts.outDir)
+    const previous = await readList(await listFile(opts.root, opts.outDir), opts.outDir)
     const stamps = new Map<string, string | undefined>()
     for (const below of previous.keys()) stamps.set(below, stamp(resolve(opts.outDir, below)))
-    return new OutputFiles(opts.outDir, file, previous, stamps)
+    return new OutputFiles(opts.outDir, opts.root, previous, stamps)
   }
 
   /** Lists a file right after this build wrote or changed it; `path` is absolute. */
@@ -113,15 +127,15 @@ export class OutputFiles {
   /** Removes what earlier builds wrote and this one did not, then stores the new list. Call it once, after a successful build. */
   async finish(): Promise<{ removed: string[]; error?: Error }> {
     const removed: string[] = []
-    if (this.file === undefined) return { removed }
+    if (this.root === undefined) return { removed }
     const files = await this.writtenHashes()
     let current: Set<string | undefined> | undefined
     for (const [below, hash] of this.previous) {
       const path = resolve(this.outDir, below)
       if (this.written.has(below) || !(await this.isUnchanged(path))) continue
-      // Two spellings can name one file, where the file system ignores case.
-      current ??= new Set([...this.written.keys()].map((name) => stamp(resolve(this.outDir, name))))
-      if (current.has(stamp(path))) continue
+      // A file of this build can lead to it: a link, or another spelling where the file system ignores case.
+      current ??= new Set([...this.written.keys()].map((name) => identity(resolve(this.outDir, name))))
+      if (current.has(identity(path))) continue
       try {
         await unlink(path)
         removed.push(below)
@@ -136,7 +150,7 @@ export class OutputFiles {
 
   /** After a failed build, lists what it wrote beside the older files, so that a later build can remove either. */
   async fail(): Promise<void> {
-    if (this.file === undefined || this.written.size === 0) return
+    if (this.root === undefined || this.written.size === 0) return
     await this.store(new Map([...this.previous, ...(await this.writtenHashes())]))
   }
 
@@ -154,8 +168,9 @@ export class OutputFiles {
   private async store(files: Map<string, string>): Promise<Error | undefined> {
     const sorted = [...files].sort(([a], [b]) => (a < b ? -1 : 1))
     try {
-      await mkdir(dirname(this.file!), { recursive: true })
-      await writeFile(this.file!, `${JSON.stringify({ format: FORMAT, files: Object.fromEntries(sorted) })}\n`, 'utf8')
+      const file = await listFile(this.root!, this.outDir)
+      await mkdir(dirname(file), { recursive: true })
+      await writeFile(file, `${JSON.stringify({ format: FORMAT, files: Object.fromEntries(sorted) })}\n`, 'utf8')
       return undefined
     } catch (error) {
       return error instanceof Error ? error : new Error(String(error))
