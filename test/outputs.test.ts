@@ -74,12 +74,13 @@ describe('files of earlier builds', () => {
     ['no JSON', '{"format":1,"files":{"old.svg'],
     ['of another format', JSON.stringify({ format: 2, files: {} })],
     ['holding a value that is no hash', '1'],
+    ['holding a cut hash', '"ab12"'],
   ])('removes nothing when the list is %s', async (_, damaged) => {
     const { build, remove, out, list } = await site(old)
     await build()
     const file = await list()
     if (damaged === undefined) await rm(file)
-    else if (damaged === '1') await writeFile(file, (await readFile(file, 'utf8')).replace(/"index\.html":"\w+"/, '"index.html":1'))
+    else if (!damaged.startsWith('{')) await writeFile(file, (await readFile(file, 'utf8')).replace(/"index\.html":"\w+"/, `"index.html":${damaged}`))
     else await writeFile(file, damaged)
     await removeOld(remove)
     expect(await build()).toEqual([])
@@ -162,18 +163,66 @@ describe('files of earlier builds', () => {
     expect(existsSync(resolve(root, 'old.svg'))).toBe(true)
   })
 
-  it('leaves the output folder and the list alone when the site is only checked or fails to build', async () => {
-    const { build, check, write, remove, out, list } = await site(old)
+  it('leaves the output folder and the list alone when the site is only checked', async () => {
+    const { build, check, remove, out, list } = await site(old)
     await build()
     const before = await readFile(await list(), 'utf8')
     await removeOld(remove)
     await check()
-    await write('docs/bad.crv', '[dead](/nowhere)\n')
-    await expect(build()).rejects.toThrow()
     expect(await readFile(await list(), 'utf8')).toBe(before)
     expect(existsSync(out('old.svg'))).toBe(true)
+  })
+
+  it('removes nothing in a failed build and what it left in the next one', async () => {
+    const { build, write, remove, out } = await site(old)
+    await build()
+    await removeOld(remove)
+    await write('docs/bad.crv', '[dead](/nowhere)\n')
+    await write('public/draft.svg', '<svg/>')
+    await expect(build()).rejects.toThrow()
+    expect(existsSync(out('old.svg')) && existsSync(out('draft.svg'))).toBe(true)
     await remove('docs/bad.crv')
+    await remove('public/draft.svg')
+    expect(await build()).toEqual(['draft.svg', 'old.svg', 'old/index.html'])
+  })
+
+  it('does not claim a file that something else changed during the build', async () => {
+    const { build, remove, out } = await site(old)
+    const edit: SiteExtension = {
+      name: 'edit',
+      setup: (bus) => bus.on('buildCompleted', ({ outDir }) => writeFile(resolve(outDir, 'old.svg'), 'edited')),
+    }
+    await build({ extensions: [edit] })
+    await removeOld(remove)
+    expect(await build()).toEqual(['old/index.html'])
+    expect(await readFile(out('old.svg'), 'utf8')).toBe('edited')
+  })
+
+  it('removes a file that a site extension changed and listed', async () => {
+    const { build, remove } = await site(old)
+    const minify: SiteExtension = {
+      name: 'minify',
+      setup: (bus) =>
+        bus.on('buildCompleted', async ({ outDir, outputs }) => {
+          await writeFile(resolve(outDir, 'old.svg'), 'small')
+          outputs?.add(resolve(outDir, 'old.svg'))
+        }),
+    }
+    await build({ extensions: [minify] })
+    await removeOld(remove)
     expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  })
+
+  it('keeps a file that a site extension writes before the build does', async () => {
+    const { root, build, remove, out } = await site(old)
+    await build()
+    await removeOld(remove)
+    const early: SiteExtension = {
+      name: 'early',
+      setup: (bus) => bus.on('buildStarted', () => writeFile(resolve(root, 'dist/old.svg'), '<svg/>')),
+    }
+    expect(await build({ extensions: [early] })).toEqual(['old/index.html'])
+    expect(existsSync(out('old.svg'))).toBe(true)
   })
 
   it('renews its own robots.txt but not one that was put there', async () => {

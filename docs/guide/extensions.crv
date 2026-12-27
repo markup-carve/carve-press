@@ -67,7 +67,7 @@ export function routeManifest(): SiteExtension {
 }
 ```
 
-Pass each file you write to `outputs.add`. A later build then removes it when it no longer writes it (see [Deploying](/guide/deploying)).
+Call `outputs.add` with each file right after you write or change it. A later build then removes it when it no longer writes it (see [Deploying](/guide/deploying)).
 
 Built-in site extensions include `searchIndex`, `sitemap`, `llmsTxt`, `blog`, `feed`, and `redirects`.
 

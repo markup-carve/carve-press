@@ -794,7 +794,7 @@ export async function loadConfig(root: string, opts: { bustCache?: boolean } = {
   throw new BuildError(`no carve-press.config.{ts,js,mjs} found in ${root}`)
 }
 
-export async function buildSite(opts: {
+export interface BuildOptions {
   root: string
   config: UserConfig
   shiki?: ShikiOptions
@@ -808,12 +808,36 @@ export async function buildSite(opts: {
   writeManifest?: boolean
   /** Remove what earlier builds left in `outDir` and this one does not write. Default true. */
   removeStale?: boolean
-}): Promise<BuildResult> {
+}
+
+export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
+  const run: { outputs?: OutputFiles } = {}
+  try {
+    return await runBuild(opts, run)
+  } catch (error) {
+    await run.outputs?.fail()
+    throw error
+  }
+}
+
+async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Promise<BuildResult> {
   const config = resolveConfig(opts.config, opts.root)
   const bus = new BuildEventBus()
   for (const extension of config.extensions) extension.setup(bus)
 
+  const loadOutputs = (): Promise<OutputFiles> =>
+    OutputFiles.load({
+      root: opts.root,
+      outDir: resolve(opts.root, config.outDir),
+      inputs: [resolve(opts.root, config.srcDir), resolve(opts.root, config.publicDir)],
+      tracked: opts.removeStale !== false,
+    })
+  // Before any handler can write into the output folder.
+  let outputs = await loadOutputs()
+  const { outDir: configuredOutDir } = config
   await bus.emit('buildStarted', { config })
+  if (config.outDir !== configuredOutDir) outputs = await loadOutputs()
+  run.outputs = outputs
   const renderCacheBlocked = opts.renderCache?.requiresTrackedExtensions
     ? renderCacheBlocker(config, bus)
     : undefined
@@ -822,12 +846,6 @@ export async function buildSite(opts: {
   const srcDir = resolve(opts.root, config.srcDir)
   const outDir = resolve(opts.root, config.outDir)
   const publicDir = resolve(opts.root, config.publicDir)
-  const outputs = await OutputFiles.load({
-    root: opts.root,
-    outDir,
-    inputs: [srcDir, publicDir],
-    tracked: opts.removeStale !== false,
-  })
   const publicFiles = (await directoryExists(publicDir)) ? await copyDirectoryContents(publicDir, outDir, outputs) : []
   const assets: AssetManifest = {}
   const hashAssets = config.assets.hash

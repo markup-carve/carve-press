@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
-import { createDevRebuilder } from '../src/dev.js'
+import { createDevRebuilder, startDevServer } from '../src/dev.js'
 
 const page = (title: string, body = `# ${title}`): string =>
   ['---', `title: ${title}`, '---', '', body, ''].join('\n')
@@ -272,4 +272,32 @@ describe('dev rebuilds and the route manifest', () => {
     expect(second.ok).toBe(false)
     expect(String(second.error)).toContain('disappeared without a redirect')
   })
+})
+
+describe('dev server watching the project folder', () => {
+  it('does not rebuild because a build stored its list of files', async () => {
+    const base = await mkdtemp(resolve(tmpdir(), 'cp-dev-list-'))
+    const root = resolve(base, 'project')
+    // Without a cache folder the first list would create it, which is an event of its own.
+    await mkdir(resolve(root, 'node_modules/.cache/carve-press'), { recursive: true })
+    await writeFile(
+      resolve(root, 'carve-press.config.js'),
+      config("{ title: 'Docs', srcDir: '.', srcExclude: ['node_modules/**'], outDir: '../out', routeManifest: false }"),
+    )
+    await writeFile(resolve(root, 'index.crv'), page('Home'))
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const rebuilds = () => log.mock.calls.filter(([line]) => String(line).includes('rebuilt')).length
+    const server = await startDevServer({ root, port: 0, host: '127.0.0.1' })
+    try {
+      await writeFile(resolve(root, 'index.crv'), page('Changed'))
+      await vi.waitFor(() => expect(rebuilds()).toBeGreaterThan(1), { timeout: 20_000 })
+      await new Promise((done) => setTimeout(done, 1500))
+      const settled = rebuilds()
+      await new Promise((done) => setTimeout(done, 1500))
+      expect(rebuilds()).toBe(settled)
+    } finally {
+      await server.close()
+      log.mockRestore()
+    }
+  }, 40_000)
 })

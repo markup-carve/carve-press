@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { lstat, mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
+import { createReadStream, lstatSync } from 'node:fs'
+import { lstat, mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { sha256 } from './render-cache.js'
 
@@ -33,7 +33,7 @@ async function readList(file: string, outDir: string): Promise<Map<string, strin
     const stored = JSON.parse(await readFile(file, 'utf8')) as { format?: unknown; files?: unknown } | null
     if (stored?.format !== FORMAT || typeof stored.files !== 'object' || stored.files === null) return new Map()
     const files = Object.entries(stored.files)
-    const valid = files.every(([path, hash]) => typeof hash === 'string' && pathBelow(outDir, resolve(outDir, path)) === path)
+    const valid = files.every(([path, hash]) => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash) && pathBelow(outDir, resolve(outDir, path)) === path)
     return valid ? new Map(files as [string, string][]) : new Map()
   } catch {
     return new Map()
@@ -41,10 +41,10 @@ async function readList(file: string, outDir: string): Promise<Map<string, strin
 }
 
 /** Changes with every write to the file, whatever the content. */
-async function stamp(path: string): Promise<string | undefined> {
+function stamp(path: string): string | undefined {
   try {
-    const { ino, ctimeNs } = await lstat(path, { bigint: true })
-    return `${ino}:${ctimeNs}`
+    const { dev, ino, ctimeNs } = lstatSync(path, { bigint: true })
+    return `${dev}:${ino}:${ctimeNs}`
   } catch {
     return undefined
   }
@@ -56,7 +56,7 @@ async function stamp(path: string): Promise<string | undefined> {
  * is not listed or that changed since is never removed.
  */
 export class OutputFiles {
-  private readonly written = new Set<string>()
+  private readonly written = new Map<string, string | undefined>()
 
   private constructor(
     private readonly outDir: string,
@@ -77,14 +77,14 @@ export class OutputFiles {
     const file = resolve(opts.root, `node_modules/.cache/carve-press/output-${sha256(outDir).slice(0, 16)}.json`)
     const previous = await readList(file, opts.outDir)
     const stamps = new Map<string, string | undefined>()
-    for (const below of previous.keys()) stamps.set(below, await stamp(resolve(opts.outDir, below)))
+    for (const below of previous.keys()) stamps.set(below, stamp(resolve(opts.outDir, below)))
     return new OutputFiles(opts.outDir, file, previous, stamps)
   }
 
-  /** Lists a file this build wrote; `path` is absolute. */
+  /** Lists a file right after this build wrote or changed it; `path` is absolute. */
   add(path: string): void {
     const below = pathBelow(this.outDir, path)
-    if (below !== undefined) this.written.add(below)
+    if (below !== undefined) this.written.set(below, stamp(path))
   }
 
   /** Whether this build wrote the file. */
@@ -99,7 +99,7 @@ export class OutputFiles {
     if (hash === undefined) return false
     // A site extension may have written the same content during this build.
     const before = this.stamps.get(below!)
-    if (before === undefined || before !== (await stamp(path))) return false
+    if (before === undefined || before !== stamp(path)) return false
     try {
       // A link on the way would lead to a file elsewhere.
       if ((await realpath(dirname(path))) !== dirname(resolve(await realpath(this.outDir), below!))) return false
@@ -114,39 +114,51 @@ export class OutputFiles {
   async finish(): Promise<{ removed: string[]; error?: Error }> {
     const removed: string[] = []
     if (this.file === undefined) return { removed }
-    const files = new Map<string, string>()
-    for (const below of [...this.written].sort()) {
-      const hash = await contentHash(resolve(this.outDir, below))
-      if (hash !== undefined) files.set(below, hash)
-    }
-    const stale: string[] = []
-    for (const below of this.previous.keys()) {
-      if (!this.written.has(below) && (await this.isUnchanged(resolve(this.outDir, below)))) stale.push(below)
-    }
-    if (stale.length > 0) {
+    const files = await this.writtenHashes()
+    let current: Set<string | undefined> | undefined
+    for (const [below, hash] of this.previous) {
+      const path = resolve(this.outDir, below)
+      if (this.written.has(below) || !(await this.isUnchanged(path))) continue
       // Two spellings can name one file, where the file system ignores case.
-      const identity = async (below: string): Promise<string> => {
-        const { dev, ino } = await stat(resolve(this.outDir, below), { bigint: true })
-        return `${dev}:${ino}`
-      }
-      const current = new Set(await Promise.all([...files.keys()].map(identity)))
-      for (const below of stale) {
-        try {
-          if (current.has(await identity(below))) continue
-          await unlink(resolve(this.outDir, below))
-          removed.push(below)
-        } catch {
-          // Still listed, so the next build tries again.
-          files.set(below, this.previous.get(below)!)
-        }
+      current ??= new Set([...this.written.keys()].map((name) => stamp(resolve(this.outDir, name))))
+      if (current.has(stamp(path))) continue
+      try {
+        await unlink(path)
+        removed.push(below)
+      } catch {
+        // Still listed, so the next build tries again.
+        files.set(below, hash)
       }
     }
+    const error = await this.store(files)
+    return error === undefined ? { removed } : { removed, error }
+  }
+
+  /** After a failed build, lists what it wrote beside the older files, so that a later build can remove either. */
+  async fail(): Promise<void> {
+    if (this.file === undefined || this.written.size === 0) return
+    await this.store(new Map([...this.previous, ...(await this.writtenHashes())]))
+  }
+
+  private async writtenHashes(): Promise<Map<string, string>> {
+    const files = new Map<string, string>()
+    for (const [below, before] of this.written) {
+      const path = resolve(this.outDir, below)
+      const hash = await contentHash(path)
+      // A file that something else changed after the build wrote it is no longer the build's own.
+      if (hash !== undefined && before !== undefined && stamp(path) === before) files.set(below, hash)
+    }
+    return files
+  }
+
+  private async store(files: Map<string, string>): Promise<Error | undefined> {
+    const sorted = [...files].sort(([a], [b]) => (a < b ? -1 : 1))
     try {
-      await mkdir(dirname(this.file), { recursive: true })
-      await writeFile(this.file, `${JSON.stringify({ format: FORMAT, files: Object.fromEntries(files) })}\n`, 'utf8')
-      return { removed }
+      await mkdir(dirname(this.file!), { recursive: true })
+      await writeFile(this.file!, `${JSON.stringify({ format: FORMAT, files: Object.fromEntries(sorted) })}\n`, 'utf8')
+      return undefined
     } catch (error) {
-      return { removed, error: error instanceof Error ? error : new Error(String(error)) }
+      return error instanceof Error ? error : new Error(String(error))
     }
   }
 }

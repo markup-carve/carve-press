@@ -139,7 +139,7 @@ async function collectDirectories(root: string, out: string[] = []): Promise<str
   out.push(root)
   const entries = await fs.readdir(root, { withFileTypes: true })
   for (const entry of entries) {
-    if (entry.isDirectory()) await collectDirectories(resolve(root, entry.name), out)
+    if (entry.isDirectory() && !holdsCache(resolve(root, entry.name))) await collectDirectories(resolve(root, entry.name), out)
   }
   return out
 }
@@ -160,9 +160,16 @@ function onlyFor(name: string, onChange: () => void): WatchListener {
   }
 }
 
+/** A build writes its list of files there, which would start the next one where `srcDir` is the project folder. */
+function holdsCache(path: string): boolean {
+  return /[\\/]node_modules[\\/]\.cache[\\/]carve-press(?:[\\/]|$)/.test(path)
+}
+
 function watchRecursive(path: string, onChange: () => void): FSWatcher[] {
   try {
-    return [watch(path, { recursive: true }, onChange)]
+    return [watch(path, { recursive: true }, (_event, changed) => {
+      if (changed === null || !holdsCache(resolve(path, changed))) onChange()
+    })]
   } catch {
     return []
   }

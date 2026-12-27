@@ -24,7 +24,7 @@ export interface BuildEvents {
   pageWritten: { rendered: RenderedPage; outPath: string }
   /**
    * `lastUpdated` is keyed by absolute source path; a page missing from it has no known time.
-   * A handler passes each file it writes to `outputs.add`, so that a later build can remove it.
+   * A handler calls `outputs.add` with each file after it writes or changes it, so that a later build can remove it.
    */
   buildCompleted: { rendered: RenderedPage[]; outDir: string; lastUpdated: Map<string, Date>; outputs?: OutputFiles }
 }
