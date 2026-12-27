@@ -97,50 +97,63 @@ function decodeEntities(text: string): string {
     .replace(/&amp;/g, '&')
 }
 
+/** A comment, or a tag with its whole name and with any `>` inside quoted attribute values. */
+const HTML_TAG = /<!--[\s\S]*?(?:-->|$)|<(\/?)([a-z][^\s/>]*)[^>=]*(?:=(?:\s*"[^"]*"|\s*'[^']*'|(?!\s*["']))[^>=]*)*>/gi
+const RAW_TEXT = new Set(['script', 'style', 'template', 'textarea', 'title'])
+const PAGE_BODIES = ['main', 'article', 'body']
+
+interface ElementSpan {
+  start: number
+  end?: number
+  depth: number
+}
+
+/** The inside of the first element of each page-body name, and of the first `<title>`. */
+function elementSpans(html: string): Map<string, ElementSpan> {
+  const spans = new Map<string, ElementSpan>()
+  const tag = new RegExp(HTML_TAG)
+  for (let match = tag.exec(html); match !== null; match = tag.exec(html)) {
+    const name = match[2]?.toLowerCase()
+    if (name === undefined) continue
+    const span = spans.get(name)
+    if (RAW_TEXT.has(name) && match[1] === '') {
+      const start = tag.lastIndex
+      // Only a template can hold a comment; in the others `<!--` is text.
+      const close = new RegExp(`${name === 'template' ? '<!--[\\s\\S]*?(?:-->|$)|' : ''}(</${name}(?=[\\s/>]))`, 'gi')
+      close.lastIndex = start
+      let closing = close.exec(html)
+      while (closing !== null && closing[1] === undefined) closing = close.exec(html)
+      const end = closing?.index
+      if (name === 'title' && span === undefined) spans.set(name, { start, end, depth: 0 })
+      tag.lastIndex = end ?? html.length
+    } else if (!PAGE_BODIES.includes(name)) {
+      continue
+    } else if (span === undefined) {
+      if (match[1] === '') spans.set(name, { start: tag.lastIndex, depth: 1 })
+    } else if (span.end === undefined) {
+      span.depth += match[1] === '' ? 1 : -1
+      if (span.depth === 0) span.end = match.index
+    }
+  }
+  return spans
+}
+
 /**
  * A whole HTML page carries site chrome around the content. The first
  * `<main>`, else `<article>`, else `<body>` is taken as the page body, and
  * `<title>` is kept for a page that ends up without an H1.
- */
-/**
- * Blanks comments and raw-text elements, keeping every offset, so a `<main>`
- * spelled inside a script or a comment cannot be taken for the element.
- */
-function maskRawText(html: string): string {
-  const blank = (text: string) => text.replace(/[^\n]/g, ' ')
-  return html
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, blank)
-    .replace(/<(script|style|template|textarea|title)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, blank)
-}
-
-function elementInner(html: string, tag: string): { inner: string; start: number } | undefined {
-  const masked = maskRawText(html)
-  const open = new RegExp(`<${tag}\\b[^>]*>`, 'i').exec(masked)
-  if (open === null) return undefined
-  const start = open.index + open[0].length
-  const tags = new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi')
-  tags.lastIndex = start
-  let depth = 1
-  for (let match = tags.exec(masked); match !== null; match = tags.exec(masked)) {
-    depth += match[1] === '/' ? -1 : 1
-    if (depth === 0) return { inner: html.slice(start, match.index), start }
-  }
-  return undefined
-}
-
-/**
+ *
  * `bodyLine` is the 1-based source line the extracted body starts on, so a
  * finding's line can be moved back to the original file.
  */
 export function htmlContent(html: string): { body: string; bodyLine: number; title?: string } {
-  const raw = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1]
-  const title = raw === undefined ? undefined : decodeEntities(raw).replace(/\s+/g, ' ').trim()
-  for (const tag of ['main', 'article', 'body']) {
-    const found = elementInner(html, tag)
-    if (found !== undefined) {
-      const bodyLine = html.slice(0, found.start).split('\n').length
-      return { body: found.inner, bodyLine, title }
-    }
+  const spans = elementSpans(html)
+  const raw = spans.get('title')
+  const title = raw?.end === undefined ? undefined : decodeEntities(html.slice(raw.start, raw.end)).replace(/\s+/g, ' ').trim()
+  for (const name of PAGE_BODIES) {
+    const span = spans.get(name)
+    if (span?.end === undefined) continue
+    return { body: html.slice(span.start, span.end), bodyLine: html.slice(0, span.start).split('\n').length, title }
   }
   return { body: html, bodyLine: 1, title }
 }

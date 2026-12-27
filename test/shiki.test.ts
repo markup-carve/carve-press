@@ -19,7 +19,7 @@ const customGrammar = {
 } satisfies LanguageRegistration
 
 const ext = await createShikiExtension({
-  langs: ['js'],
+  langs: ['js', 'jsx', 'php'],
   themes: { light: 'github-light', dark: 'github-dark' },
 })
 
@@ -234,6 +234,44 @@ describe('createShikiExtension', () => {
     const copyText = /<template data-code-block-copy>(.*?)<\/template>/s.exec(html)?.[1] ?? ''
     expect(copyText).toBe('const a = 1\nconst b = 2')
     expect(html).toContain('line diff add')
+  })
+
+  const copied = (source: string): string =>
+    /<template data-code-block-copy>(.*?)<\/template>/s.exec(renderWithStack(source, [ext]))?.[1] ?? ''
+
+  it('copies notation-looking text inside a string', () => {
+    expect(copied('```js\nconst s = "// [!code ++]";\n```\n')).toBe('const s = "// [!code ++]";')
+  })
+
+  it('copies trailing spaces inside a template literal', () => {
+    expect(copied('```js\nconst s = `a   \nb`\n```\n')).toBe('const s = `a   \nb`')
+  })
+
+  it('copies the rest of a comment that also held a notation', () => {
+    expect(copied('```js\nlet a // keep [!code highlight]\n  let b\n```\n')).toBe('let a // keep\n  let b')
+  })
+
+  it.each([
+    ['a string at the end of a line', 'js', 'const s = "[!code ++]"', 'const s = "[!code ++]"'],
+    ['a string alone on a line', 'js', "'[!code ++]'", "'[!code ++]'"],
+    ['the space before an inline comment', 'js', 'const /* [!code highlight] */x = 1', 'const x = 1'],
+    ['a highlighted word', 'js', 'let foo = foo // [!code word:foo]', 'let foo = foo'],
+    ['a highlighted word after a comment character', 'php', '#foo // [!code word:foo]', '#foo'],
+    ['a string beside a notation', 'js', 'const s = "[!code ++]"; // [!code highlight]', 'const s = "[!code ++]";'],
+    ['a comment kept beside a highlighted word', 'js', 'let foo = 1 // [!code word:foo]\nfoo++ // keep foo [!code highlight]', 'let foo = 1\nfoo++ // keep foo'],
+    ['an unknown notation', 'js', 'let a // [!code nope]', 'let a // [!code nope]'],
+    ['JSX without a spaced comment', 'jsx', 'const a = <p>{ /* [!code highlight] */ }</p>', 'const a = <p></p>'],
+    ['JSX without its comment', 'jsx', 'const a = <p>{/* [!code highlight] */}</p>', 'const a = <p></p>'],
+  ])('copies %s', (_label, lang, code, expected) => {
+    expect(copied('```' + lang + '\n' + code + '\n```\n')).toBe(expected.replaceAll('<', '&lt;').replaceAll('>', '&gt;'))
+  })
+
+  it.each(['+', '-'])('copies a language diff of a lone %s once', (marker) => {
+    expect(copied('{.diff}\n```js\n' + marker + '\n```\n')).toBe(marker)
+  })
+
+  it('copies a language diff with its markers', () => {
+    expect(copied('{.diff}\n```js\n+let a // [!code focus]\n-let b\n let c\n```\n')).toBe('+let a\n-let b\n let c')
   })
 
   it('copies a plain fence verbatim, notation-looking text included', () => {

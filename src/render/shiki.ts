@@ -164,7 +164,6 @@ const NOTATION_TRANSFORMERS = [
   transformerNotationErrorLevel,
   transformerNotationWordHighlight,
 ]
-const NOTATION_COMMENT = /(?:\/\/|#|<!--|\/\*|--|;)\s*\[!code\s+([^\]]+)\](?:\s*(?:-->| \*\/))?/g
 
 type JsonLike = null | boolean | number | string | JsonLike[] | { [key: string]: JsonLike | undefined }
 
@@ -469,16 +468,71 @@ function lineHighlightTransformer(lines: Set<number>): ShikiTransformer {
   }
 }
 
+type HastNode = Parameters<NonNullable<ShikiTransformer['code']>>[0]['children'][number]
+
+function hastText(node: HastNode): string {
+  if (node.type === 'text') return node.value
+  return node.type === 'element' ? node.children.map(hastText).join('') : ''
+}
+
+/** The notation transformers' own record: `info` is the comment's opener, its text without consumed notation, and its closer. */
+interface NotationComment {
+  info: [string, string, string | undefined]
+  token: HastNode
+  isJsxStyle: boolean
+}
+
+/** A string the notation transformers take for a comment. */
+const NOTATION_STRING = /^\s*(["']).*\[!code.*\1/
+
+function copiedLine(authored: string, tokens: { node: HastNode; text: string }[], comments: Map<HastNode, NotationComment>): string {
+  const parts = tokens.map(({ text }) => text)
+  let changed = false
+  tokens.forEach(({ node, text }, index) => {
+    const comment = comments.get(node)
+    if (comment === undefined || NOTATION_STRING.test(text)) return
+    const [open, left, close = ''] = comment.info
+    if (open.trim().length + left.length + close.trim().length >= text.trim().length) return
+    changed = true
+    const space = /^\s*/.exec(text)![0]
+    parts[index] = left === '' ? space : `${space}${open.trimStart()}${left}${close}`
+    if (left !== '' || !comment.isJsxStyle) return
+    parts[index - 1] = /^\s*/.exec(tokens[index - 1]!.text)![0]
+    parts[index] = ''
+    parts[index + 1] = ''
+  })
+  return changed ? parts.join('').trimEnd() : authored
+}
+
 /**
- * The notation comments are instructions to the renderer, not code. Copying a
- * snippet that still says `[!code ++]` pastes a syntax error into the reader's
- * editor, so the copy payload sheds them the same way the highlighter does.
+ * The copy payload is the authored code without the notation the highlighter
+ * consumed; notation in a string is code.
  */
-function stripNotationComments(content: string): string {
-  return content
-    .split('\n')
-    .map((line) => line.replace(NOTATION_COMMENT, '').trimEnd())
-    .join('\n')
+function copyPayload(source: string): { before: ShikiTransformer; after: ShikiTransformer; text(): string } {
+  let lines: { node: HastNode; text: string }[][] = []
+  let payload = source
+  return {
+    before: {
+      name: 'carve-press-copy-authored',
+      code(code) {
+        lines = code.children.flatMap((line) =>
+          line.type === 'element' ? [line.children.map((node) => ({ node, text: hastText(node) }))] : [],
+        )
+      },
+    },
+    after: {
+      name: 'carve-press-copy-consumed',
+      code(code) {
+        const data = code.data as { _shiki_notation?: NotationComment[] } | undefined
+        const comments = new Map((data?._shiki_notation ?? []).map((comment) => [comment.token, comment]))
+        payload = source
+          .split('\n')
+          .map((text, index) => copiedLine(text, lines[index] ?? [], comments))
+          .join('\n')
+      },
+    },
+    text: () => payload,
+  }
 }
 
 /**
@@ -492,12 +546,11 @@ const CHECK_ICON =
 
 function wrapCodeBlock(opts: {
   html: string
+  /** What the copy button copies. */
   content: string
   lang: string | undefined
   title?: string
   lineStart?: number
-  /** True only when the fence went through the transformers that consume them. */
-  notationConsumed?: boolean
   ctx?: ShikiRenderContext
 }): string {
   const escapeText = opts.ctx?.escapeHtml ?? escapeHtml
@@ -508,7 +561,7 @@ function wrapCodeBlock(opts: {
   const langAttr = opts.lang === undefined || opts.lang === '' ? '' : ` data-lang="${escapeValue(opts.lang)}"`
   const title = opts.title === undefined ? '' : `<div class="code-block__title">${escapeText(opts.title)}</div>`
   return `<div class="${classes.join(' ')}"${langAttr}${style}>${title}<button class="code-block__copy" type="button" aria-label="Copy code"><span class="code-block__copy-icon" aria-hidden="true">${COPY_ICON}</span><span class="code-block__copy-check" aria-hidden="true">${CHECK_ICON}</span></button><template data-code-block-copy>${escapeText(
-    opts.notationConsumed === true ? stripNotationComments(opts.content) : opts.content,
+    opts.content,
   )}</template>${opts.html}</div>`
 }
 
@@ -579,23 +632,25 @@ export async function createShikiHighlighter(opts: ShikiOptions): Promise<ShikiH
     // captures that block's markers while Shiki tokenizes. The cast bridges the
     // grammars' Shiki 4 typings to Shiki 1; the hooks it uses exist in both.
     const isLanguageDiff = directives?.classes?.includes('diff') === true
+    const copy = copyPayload(content)
     const html = highlighter.codeToHtml(content, {
       lang,
       themes: { light: opts.themes.light, dark: opts.themes.dark },
       defaultColor: 'light',
       transformers: [
+        copy.before,
         ...baseTransformers,
         lineHighlightTransformer(highlightedLines),
         ...(isLanguageDiff ? [diffCodeTransformer() as unknown as ShikiTransformer] : []),
+        copy.after,
       ],
     })
     return wrapCodeBlock({
       html: ctx === undefined ? html : mergeAttrsIntoPre(html, renderedAttrs, ctx),
-      content,
+      content: copy.text(),
       lang,
       title,
       lineStart,
-      notationConsumed: true,
       ctx,
     })
   }
