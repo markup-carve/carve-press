@@ -58,7 +58,7 @@ class DevRenderCache implements RenderCache {
 
   render(page: Page, ctx: RenderContext, render: () => RenderedPage): RenderedPage {
     const key = page.srcPath
-    const sourceHash = pageSourceHash(page)
+    const sourceHash = pageSourceHash(page, ctx)
     const entry = this.entries.get(key)
     if (
       entry !== undefined &&

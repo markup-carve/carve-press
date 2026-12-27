@@ -2,6 +2,7 @@ import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import type { CarvePressConfig, SiteExtension } from '../config.js'
 import { frontmatterExcerpt, regionExcerpt } from '../content/excerpt.js'
+import { publicPath } from '../content/route.js'
 import { BuildError } from '../errors.js'
 import type { RenderedPage } from '../render/page.js'
 import { absoluteRouteUrl, escapeXml } from './url.js'
@@ -54,7 +55,7 @@ function rss(items: Array<{ page: RenderedPage; date: Date }>, config: CarvePres
   // /carve-press/ that points at the domain root points at someone else's site.
   const link = absoluteRouteUrl(config.hostname!, config.base, '/')
   const body = items.map(({ page, date }) => {
-    const url = absoluteRouteUrl(config.hostname!, config.base, page.searchDoc.route)
+    const url = absoluteRouteUrl(config.hostname!, config.base, publicPath(page.searchDoc.route, config.cleanUrls))
     return `    <item><title>${escapeXml(page.searchDoc.title)}</title><link>${escapeXml(url)}</link><guid>${escapeXml(url)}</guid><pubDate>${date.toUTCString()}</pubDate><description>${escapeXml(description(page))}</description></item>`
   }).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>${escapeXml(title)}</title><link>${escapeXml(link)}</link><description>${escapeXml(desc)}</description>\n${body}\n</channel></rss>\n`
@@ -65,7 +66,7 @@ function atom(items: Array<{ page: RenderedPage; date: Date }>, config: CarvePre
   const site = absoluteRouteUrl(config.hostname!, config.base, '/')
   const updatedAt = items[0]?.date ?? new Date()
   const body = items.map(({ page, date }) => {
-    const url = absoluteRouteUrl(config.hostname!, config.base, page.searchDoc.route)
+    const url = absoluteRouteUrl(config.hostname!, config.base, publicPath(page.searchDoc.route, config.cleanUrls))
     return `  <entry><title>${escapeXml(page.searchDoc.title)}</title><link href="${escapeXml(url)}"/><id>${escapeXml(url)}</id><updated>${date.toISOString()}</updated><summary>${escapeXml(description(page))}</summary></entry>`
   }).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom"><title>${escapeXml(title)}</title><link href="${escapeXml(site)}"/><id>${escapeXml(site)}</id><updated>${updatedAt.toISOString()}</updated>\n${body}\n</feed>\n`

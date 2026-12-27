@@ -16,6 +16,27 @@ export function outPathForRoute(route: string, cleanUrls: boolean): string {
   return cleanUrls ? `${trimmed}/index.html` : `${trimmed}.html`
 }
 
+/** The URL path a route is published under: its `.html` file when clean URLs are off. */
+export function publicPath(route: string, cleanUrls: boolean): string {
+  return cleanUrls || route.endsWith('/') ? route : `${route}.html`
+}
+
+/** Percent-decodes a URL path; one with a malformed escape is taken as written. */
+export function decodePath(path: string): string {
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
+  }
+}
+
+/** Points a link to one of the `routes` at the published path; any other link stays as it is. */
+export function publicLink(link: string, routes: ReadonlySet<string>, cleanUrls: boolean): string {
+  if (cleanUrls) return link
+  const path = /^[^?#]*/.exec(link)![0]
+  return routes.has(decodePath(path)) ? `${publicPath(path, cleanUrls)}${link.slice(path.length)}` : link
+}
+
 /**
  * Collapse a directory route to its canonical key: `/foo/` and `/foo` name the
  * same page under cleanUrls and write the same output file, so duplicate

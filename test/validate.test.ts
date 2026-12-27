@@ -50,6 +50,37 @@ describe('validateLinks', () => {
     expect(() => validateLinks([page('a.crv', '<a href="/start?from=a">s</a>')], routes, false)).not.toThrow()
   })
 
+  const check = (href: string, known: string[], base = '/', site: Parameters<typeof validateLinks>[4] = {}) =>
+    () => validateLinks([page('a.crv', `<a href="${href}">x</a>`)], new Set(known), false, base, site)
+
+  it.each([
+    ['/AT&amp;T', '/AT&T'],
+    ['/caf%C3%A9', '/café'],
+    ['/a&#39;b&#x27;c', "/a'b'c"],
+    ['/guide/', '/guide'],
+    ['/guide', '/guide/'],
+    ['/100%', '/100%'],
+  ])('accepts %s for the route %s', (href, route) => {
+    expect(check(`/docs${href}`, [route], '/docs/')).not.toThrow()
+  })
+
+  it('reports a dead link the way the author wrote it', () => {
+    expect(check('/docs/a&amp;b%20c', ['/x'], '/docs/')).toThrow(/a\.crv: \/a&b%20c/)
+  })
+
+  it('accepts public files and nothing beside them', () => {
+    const site = { files: ['logo.svg', 'files/a b.pdf', 'demo/index.html'] }
+    for (const href of ['/logo.svg', '/files/a%20b.pdf#page=2', '/demo/', '/demo']) expect(check(href, [], '/', site)).not.toThrow()
+    for (const href of ['/logo.png', '/files/', '/files']) expect(check(href, [], '/', site)).toThrow(/dead internal link/)
+  })
+
+  it('checks links against .html files when clean URLs are off', () => {
+    const site = { cleanUrls: false }
+    expect(check('/guide.html', ['/guide'], '/', site)).not.toThrow()
+    expect(check('/ref/', ['/ref/'], '/', site)).not.toThrow()
+    for (const href of ['/guide', '/guide/', '/ref']) expect(check(href, ['/guide', '/ref/'], '/', site)).toThrow(/dead/)
+  })
+
   it('ignores protocol-relative links', () => {
     expect(() => validateLinks([page('a.crv', '<a href="//example.com/x">x</a>')], routes, false)).not.toThrow()
   })
@@ -70,6 +101,10 @@ describe('validateNav', () => {
         routes,
       ),
     ).not.toThrow()
+  })
+
+  it('takes protocol-relative entries as external', () => {
+    expect(() => validateNav(theme({ nav: [{ text: 'X', link: '//example.org/x' }] }), routes)).not.toThrow()
   })
 
   it('rejects a nav entry pointing nowhere', () => {

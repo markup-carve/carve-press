@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import type { CarvePressConfig, SiteExtension } from '../config.js'
+import { publicPath } from '../content/route.js'
 import { publicRenderedPages } from './derived.js'
 import { absoluteRouteUrl, escapeXml } from './url.js'
 import { localePrefixes, translationsOf } from '../locales.js'
@@ -44,7 +45,7 @@ export function sitemap(opts: SitemapOptions): SiteExtension {
             siteConfig.locales[prefix]?.lang ?? (prefix.replace(/^\/|\/$/g, '') || 'x-default')
 
           const entries = pages.map((page) => ({
-            url: absoluteRouteUrl(options.hostname, siteConfig.base, page.searchDoc.route),
+            url: absoluteRouteUrl(options.hostname, siteConfig.base, publicPath(page.searchDoc.route, siteConfig.cleanUrls)),
             // Omitted rather than guessed: a lastmod of "now" on every page
             // tells a crawler the whole site changed on every deploy.
             lastmod: lastUpdated.get(page.page.srcPath),
@@ -55,7 +56,7 @@ export function sitemap(opts: SitemapOptions): SiteExtension {
                 ? []
                 : translationsOf(page.searchDoc.route, prefixes, routes).map((translation) => ({
                     lang: langOf(translation.prefix),
-                    url: absoluteRouteUrl(options.hostname, siteConfig.base, translation.route),
+                    url: absoluteRouteUrl(options.hostname, siteConfig.base, publicPath(translation.route, siteConfig.cleanUrls)),
                   })),
           }))
 

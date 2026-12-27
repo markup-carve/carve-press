@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import type { CarvePressConfig, SiteExtension } from '../config.js'
+import { publicPath } from '../content/route.js'
 import { publicRenderedPages } from './derived.js'
 import { routeUrl } from './url.js'
 
@@ -58,7 +59,7 @@ export function llmsTxt(opts: LlmsTxtOptions = {}): SiteExtension {
             lines.push(`> ${markdownText(summary)}`, '')
           }
           for (const page of publicRenderedPages(rendered).filter((item) => !excluded.has(item.searchDoc.route))) {
-            const url = routeUrl(config.base, page.searchDoc.route)
+            const url = routeUrl(config.base, publicPath(page.searchDoc.route, config.cleanUrls))
             const description = markdownText(pageDescription(page.page.frontmatter))
             const suffix = description === '' ? '' : `: ${description}`
             lines.push(`- [${markdownLinkText(page.searchDoc.title)}](${markdownUrl(url)})${suffix}`)

@@ -14,6 +14,7 @@ import type { RenderedPage } from '../render/page.js'
 import type { FlatLink } from '../nav.js'
 import { sanitizeSvg } from '@markup-carve/carve/extensions'
 import { BuildError } from '../errors.js'
+import { publicLink, publicPath } from '../content/route.js'
 import { htmlDocument, escapeAttr, escapeText, withBase } from './shell.js'
 
 export { htmlDocument }
@@ -109,18 +110,25 @@ function homeFeatureValue(value: unknown): HomeFeature | undefined {
   return record === undefined ? undefined : record
 }
 
-function navLinkHtml(item: NavItem, base: string, current: string, className: string): string {
+type Href = (link: string) => string
+
+/** The emitted URL of a link from config or frontmatter. */
+function siteHref(ctx: LayoutContext): Href {
+  const routes = ctx.routes ?? new Set<string>()
+  return (link) => withBase(ctx.config.base, publicLink(link, routes, ctx.config.cleanUrls))
+}
+
+function navLinkHtml(item: NavItem, href: Href, current: string, className: string): string {
   if (item.link === undefined) return `<span class="${className}">${escapeText(item.text)}</span>`
-  const href = item.link.startsWith('/') ? withBase(base, item.link) : item.link
-  return `<a class="${className}" href="${escapeAttr(href)}"${
+  return `<a class="${className}" href="${escapeAttr(href(item.link))}"${
     item.current === true || item.link === current ? ' aria-current="page"' : ''
   }>${escapeText(item.text)}</a>`
 }
 
-function dropdownHtml(item: NavItem, base: string, current: string): string {
+function dropdownHtml(item: NavItem, href: Href, current: string): string {
   const children = item.items ?? []
   const links = children
-    .map((child) => `<li>${navLinkHtml(child, base, current, 'site-nav__dropdown-link')}</li>`)
+    .map((child) => `<li>${navLinkHtml(child, href, current, 'site-nav__dropdown-link')}</li>`)
     .join('')
   const currentAttr = item.current === true || item.link === current ? ' aria-current="page"' : ''
   return `<details class="site-nav__dropdown"><summary${currentAttr}>${escapeText(
@@ -128,14 +136,19 @@ function dropdownHtml(item: NavItem, base: string, current: string): string {
   )}</summary><ul>${links}</ul></details>`
 }
 
-export function headerNavHtml(items: NavItem[], base: string, current: string): string {
+export function headerNavHtml(
+  items: NavItem[],
+  base: string,
+  current: string,
+  href: Href = (link) => withBase(base, link),
+): string {
   if (items.length === 0) return ''
   const links = items
     .map((item) => {
       const body =
         item.items === undefined
-          ? navLinkHtml(item, base, current, 'site-nav__link')
-          : dropdownHtml(item, base, current)
+          ? navLinkHtml(item, href, current, 'site-nav__link')
+          : dropdownHtml(item, href, current)
       return `<li class="site-nav__item">${body}</li>`
     })
     .join('')
@@ -220,7 +233,7 @@ function localeSwitcherHtml(ctx: LayoutContext): string {
       const target = localePath(prefix, ctx.locale!.prefix, ctx.rendered.page.route)
       const href = ctx.routes!.has(target) ? target : prefix
       const current = prefix === ctx.locale!.prefix ? ' aria-current="true"' : ''
-      return `<li><a href="${escapeAttr(withBase(ctx.config.base, href))}"${current}>${escapeText(
+      return `<li><a href="${escapeAttr(siteHref(ctx)(href))}"${current}>${escapeText(
         locale.label,
       )}</a></li>`
     })
@@ -351,6 +364,7 @@ export function headerHtml(ctx: LayoutContext, sidebarDrawer = ctx.sidebar.lengt
     nav,
     ctx.config.base,
     ctx.rendered.page.route,
+    siteHref(ctx),
   )}${switcher}${searchHtml(ctx)}${socialLinksHtml(tc.socialLinks)}${themeToggleHtml()}</div></header>`
 }
 
@@ -361,26 +375,31 @@ function sidebarContainsCurrent(items: SidebarItem[], current: string): boolean 
   return false
 }
 
-function sidebarItemHtml(item: SidebarItem, base: string, current: string, depth: number): string {
+function sidebarItemHtml(item: SidebarItem, href: Href, current: string, depth: number): string {
   const className = `sidebar__item sidebar__item--l${depth}`
   const body =
     item.link === undefined
       ? `<span class="sidebar__text">${escapeText(item.text)}</span>`
-      : `<a href="${escapeAttr(withBase(base, item.link))}"${
+      : `<a href="${escapeAttr(href(item.link))}"${
           item.link === current ? ' aria-current="page"' : ''
         }>${escapeText(item.text)}</a>`
   const children =
     item.items === undefined || item.items.length === 0
       ? ''
-      : `<ul>${item.items.map((child) => sidebarItemHtml(child, base, current, depth + 1)).join('')}</ul>`
+      : `<ul>${item.items.map((child) => sidebarItemHtml(child, href, current, depth + 1)).join('')}</ul>`
   return `<li class="${className}">${body}${children}</li>`
 }
 
-export function sidebarHtml(groups: SidebarGroup[], base: string, current: string): string {
+export function sidebarHtml(
+  groups: SidebarGroup[],
+  base: string,
+  current: string,
+  href: Href = (link) => withBase(base, link),
+): string {
   if (groups.length === 0) return ''
   const items = groups
     .map((group) => {
-      const links = group.items.map((item) => sidebarItemHtml(item, base, current, 1)).join('')
+      const links = group.items.map((item) => sidebarItemHtml(item, href, current, 1)).join('')
       const title = escapeText(group.text)
       if (group.collapsed === undefined) {
         return `<li class="sidebar-group"><span class="sidebar-group__title">${title}</span><ul>${links}</ul></li>`
@@ -407,12 +426,12 @@ export function outlineHtml(ctx: LayoutContext): string {
 }
 
 export function footerNav(ctx: LayoutContext): string {
-  const { base } = ctx.config
+  const href = siteHref(ctx)
   const link = (item: FlatLink | undefined, rel: string): string =>
     item === undefined
       ? ''
       : `<a class="page-nav__${rel}" rel="${rel}" href="${escapeAttr(
-          withBase(base, item.link),
+          href(item.link),
         )}"><span class="page-nav__eyebrow">${escapeText(
           rel === 'prev' ? labels(ctx).previous : labels(ctx).next,
         )}</span><span class="page-nav__title">${escapeText(
@@ -468,7 +487,7 @@ export function documentTitle(ctx: LayoutContext): string {
 function absolutePageUrl(ctx: LayoutContext): string | undefined {
   const hostname = ctx.config.hostname?.replace(/\/+$/, '')
   if (hostname === undefined || hostname === '') return undefined
-  return `${hostname}${withBase(ctx.config.base, ctx.rendered.page.route)}`
+  return `${hostname}${withBase(ctx.config.base, publicPath(ctx.rendered.page.route, ctx.config.cleanUrls))}`
 }
 
 function hasCanonical(head: HeadTag[]): boolean {
@@ -642,7 +661,7 @@ export const docLayout: Layout = (ctx) => {
   const body = `    ${skipLinkHtml(ctx)}
     ${headerHtml(ctx)}
     <div class="${layoutClasses.join(' ')}">
-      ${sidebarHtml(ctx.sidebar, ctx.config.base, ctx.rendered.page.route)}
+      ${sidebarHtml(ctx.sidebar, ctx.config.base, ctx.rendered.page.route, siteHref(ctx))}
       <main id="main" class="content">
         ${versionBannerHtml(ctx)}
 ${content}
@@ -761,7 +780,7 @@ export const blogLayout: Layout = (ctx) => {
   const body = `    ${skipLinkHtml(ctx)}
     ${headerHtml(ctx)}
     <div class="${layoutClasses.join(' ')}">
-      ${sidebarHtml(ctx.sidebar, ctx.config.base, ctx.rendered.page.route)}
+      ${sidebarHtml(ctx.sidebar, ctx.config.base, ctx.rendered.page.route, siteHref(ctx))}
       <main id="main" class="content blog-post">
         ${versionBannerHtml(ctx)}
         ${postMetaHtml(ctx)}
@@ -788,14 +807,13 @@ ${themeToggleScript()}${labelsScript(ctx)}${searchScript(ctx)}${navScript(ctx)}$
   })
 }
 
-function actionHtml(action: HomeHeroAction, base: string): string {
+function actionHtml(action: HomeHeroAction, href: Href): string {
   const text = stringValue(action.text)
   const link = stringValue(action.link)
   if (text === undefined || link === undefined) return ''
-  const href = link.startsWith('/') ? withBase(base, link) : link
   const theme = action.theme === 'brand' ? 'brand' : 'alt'
   return `<a class="home-hero__action home-hero__action--${theme}" href="${escapeAttr(
-    href,
+    href(link),
   )}">${escapeText(text)}</a>`
 }
 
@@ -813,7 +831,7 @@ function heroHtml(ctx: LayoutContext): string {
         .map((action) => homeHeroActionValue(action))
         .filter((action): action is HomeHeroAction => action !== undefined)
     : []
-  const actionList = actions.map((action) => actionHtml(action, ctx.config.base)).join('')
+  const actionList = actions.map((action) => actionHtml(action, siteHref(ctx))).join('')
   const media =
     imageSrc === undefined
       ? ''
