@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { renderWithStack } from '../src/render/press-extension.js'
+import { element } from '@markup-carve/carve/extensions'
+import { renderWithStack, type PressExtension } from '../src/render/press-extension.js'
 import { tableScrollExtension } from '../src/render/table-scroll.js'
 
 const render = (source: string) => renderWithStack(source, [tableScrollExtension()])
@@ -41,6 +42,17 @@ describe('tableScrollExtension', () => {
     expect(html.match(/class="table-scroll"/g)).toHaveLength(3)
     expect(html).toContain('<table id="t">')
     expect(html.match(/<\/table>\s*<\/div>\s*<\/figure>/g)).toHaveLength(2)
+  })
+
+  it('uses a replaced scroll renderer inside a figure group too', () => {
+    const custom: PressExtension = {
+      name: 'custom-scroll',
+      renderers: { 'carve-press.table-scroll': { version: '1', render: () => element('i', [], []) } },
+    }
+    const html = renderWithStack('::: figure {#f}\n| x |\n:::\n\n| z |\n', [tableScrollExtension(), custom])
+    expect(html.match(/<i>/g)).toHaveLength(2)
+    expect(html).toContain('carve-figure-panel')
+    expect(html).not.toContain('class="table-scroll"')
   })
 
   it('delegates table rendering to the core renderer', () => {

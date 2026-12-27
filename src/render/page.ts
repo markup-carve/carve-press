@@ -98,11 +98,16 @@ function searchText(node: AnyNode, out: string[]): void {
     const at = out.length
     searchText(child, out)
     // The index joins the parts with spaces, which would split a word at its apostrophe.
-    if (at > first && out.length > at && (previous?.type === 'smart_punctuation' || child.type === 'smart_punctuation')) {
+    if (at > first && out.length > at && (isWordPunctuation(previous) || isWordPunctuation(child))) {
       out.splice(at - 1, 2, `${out[at - 1]}${out[at]}`)
     }
     previous = child
   }
+}
+
+/** The search tokenizer splits at punctuation but not at a symbol such as an arrow, which needs the spaces. */
+function isWordPunctuation(node: AnyNode | undefined): boolean {
+  return node?.type === 'smart_punctuation' && /^\p{P}/u.test(node.glyph ?? '')
 }
 
 function firstH1(ast: Document): string | undefined {
@@ -321,11 +326,11 @@ export function renderPage(page: Page, ctx: RenderContext): RenderedPage {
 }
 
 function renderUntracked(page: Page, ctx: RenderContext): RenderedPage {
+  enforceProfileMaxLength(page, ctx.profile)
   rejectLegacyInclude(page)
 
   // Parse once: the base rewrite operates on the tree, and outline and search
   // read the same resolved document instead of parsing the page a second time.
-  enforceProfileMaxLength(page, ctx.profile)
   const stack = mergeStack(ctx.extensions)
   stack.beginPage()
   const root = ctx.includeRoots.at(-1)

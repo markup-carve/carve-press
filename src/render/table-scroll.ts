@@ -32,17 +32,22 @@ function captionText(nodes: readonly Node[], out: string[] = []): string[] {
   return out
 }
 
-function wrapTables(blocks: Block[], name = NAME): { blocks: Block[]; wrapped: boolean } {
+/** The fallback is the bare table: the engine refuses an extension in a fallback. */
+function wrap(name: string, child: Block, table: Block): BlockExtensionNode {
+  return { type: 'block_extension', name, version: '1', children: [child], fallback: [table] }
+}
+
+function wrapTables(blocks: Block[], inFigureGroup = false): { blocks: Block[]; wrapped: boolean } {
   let wrapped = false
   const out = blocks.map((block): Block => {
     if (block.type === 'table') {
       wrapped = true
-      const wrapper: BlockExtensionNode = { type: 'block_extension', name, version: '1', children: [block], fallback: [block] }
-      return wrapper
+      const scroller = wrap(NAME, block, block)
+      return inFigureGroup ? wrap(PANEL, scroller, block) : scroller
     }
     const children = (block as { children?: unknown }).children
     if (!Array.isArray(children) || children.length === 0 || typeof (children[0] as Node | undefined)?.type !== 'string') return block
-    const inner = wrapTables(children as Block[], block.type === 'figure_group' ? PANEL : NAME)
+    const inner = wrapTables(children as Block[], block.type === 'figure_group')
     if (!inner.wrapped) return block
     wrapped = true
     return { ...block, children: inner.blocks } as Block
@@ -59,10 +64,12 @@ function render(node: BlockExtensionNode, host: ExtensionRenderHost): OutputNode
     if (id !== undefined) attrs.push(['aria-labelledby', id])
     else attrs.push(['aria-label', captionText(table.caption.children).join('').replace(/\s+/g, ' ').trim()])
   }
-  const depth = host.blockDepth + (node.name === PANEL ? 2 : 1)
-  const scroller = element('div', attrs, [host.blocks(node.children, depth)])
-  // The engine writes a panel only around a table that is a direct child of the figure group (C2-H-064).
-  return node.name === PANEL ? element('figure', [['class', 'carve-figure-panel']], [scroller]) : scroller
+  return element('div', attrs, [host.blocks(node.children, host.blockDepth + 1)])
+}
+
+/** The engine writes a panel only around a table that is a direct child of the figure group (C2-H-064). */
+function renderPanel(node: BlockExtensionNode, host: ExtensionRenderHost): OutputNode {
+  return element('figure', [['class', 'carve-figure-panel']], [host.blocks(node.children, host.blockDepth + 1)])
 }
 
 /** Wraps every table in a keyboard-focusable scroll region; a captioned one is named after its caption. */
@@ -70,9 +77,10 @@ export function tableScrollExtension(): PressExtension {
   return {
     name: 'carve-press-table-scroll',
     extensions: [NAME, PANEL].map((name) => ({ name, version: '1', props: {}, slots: {} })),
-    renderers: Object.fromEntries(
-      [NAME, PANEL].map((name) => [name, { version: '1', render: (node, host) => render(node as BlockExtensionNode, host) }]),
-    ),
+    renderers: {
+      [NAME]: { version: '1', render: (node, host) => render(node as BlockExtensionNode, host) },
+      [PANEL]: { version: '1', render: (node, host) => renderPanel(node as BlockExtensionNode, host) },
+    },
     transforms: [
       {
         name: NAME,

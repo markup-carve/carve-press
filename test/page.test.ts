@@ -130,6 +130,16 @@ describe('renderPage', () => {
     expect(r.searchDoc.text).toBe('What’s new… Say “hi” 1–2 don’t. Wait… Don’t')
   })
 
+  it('keeps the words around an arrow apart in search text', () => {
+    const { searchDoc } = renderPage(page('# T\n\nsource-->destination and don\'t\n'), ctx)
+    expect(searchDoc.text).toContain('source → destination and don’t')
+  })
+
+  it('checks the profile length before it looks for the old include spelling', () => {
+    const source = `# T\n\n%% @include: a.crv\n${'x'.repeat(200_000)}\n`
+    expect(() => renderPage(page(source), { ...ctx, profile: 'comment' })).toThrow(/longer than the 100000 bytes/)
+  })
+
   it('accepts an H1 of punctuation alone', () => {
     expect(renderPage({ ...page('# ...\n'), frontmatter: {} }, ctx).searchDoc.title).toBe('…')
   })
