@@ -109,6 +109,20 @@ describe('P2 site features', () => {
     expect(await readFile(resolve(outDir, 'blog/index.html'), 'utf8')).toContain('<a href="/blog/b">Set [here]</a>')
   })
 
+  it.each([
+    ['# Install <https://example.com> today\n', 'Install https://example.com today'],
+    ['# Ask <me@example.com>\n', 'Ask me@example.com'],
+    ['{{ ../intro.crv }}\n\n# Later\n', 'blog/a.crv'],
+  ])('titles the blog card of a post that starts with %j', async (body, expected) => {
+    const { root } = await site({
+      'index.crv': '# Home\n',
+      'intro.crv': '# Intro\n',
+      'blog/a.crv': `---\ndate: 2026-01-01\n---\n${body}`,
+    })
+    const outDir = await build(root, { blog: { dir: 'blog', route: '/blog/' } })
+    expect(await readFile(resolve(outDir, 'blog/index.html'), 'utf8')).toContain(`<a href="/blog/a">${expected}</a>`)
+  })
+
   it('fails blog posts with invalid date or tags as SourceError', async () => {
     const { root } = await site({
       'blog/a.crv': '---\ntitle: A\ndate: nope\ntags: tag\n---\n# A\n',

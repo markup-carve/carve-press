@@ -48,7 +48,7 @@ function cardText(page: Page): { title: string; excerpt: string } {
     title:
       typeof title === 'string' && title !== ''
         ? markdownEscape(title)
-        : literal(headingTitle(nodes()) ?? page.relPath),
+        : literal(headingTitle(nodes()) || page.relPath),
     excerpt:
       frontmatterExcerpt(page.frontmatter) ??
       literal(regionExcerpt(page.source) ?? proseExcerpt(page.source, nodes())),
