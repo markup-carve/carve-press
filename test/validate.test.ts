@@ -67,6 +67,8 @@ describe('validateLinks', () => {
   it('wants a literal % escaped in a path it has to decode', () => {
     expect(check('/AT&amp;T-100%25', ['/AT&T-100%'])).not.toThrow()
     expect(check('/AT&amp;T-100%', ['/AT&T-100%'])).toThrow(/dead/)
+    expect(check('/AT&amp;T%20Manual', ['/AT&T%20Manual'])).toThrow(/dead/)
+    expect(check('/AT&amp;T%2520Manual', ['/AT&T%20Manual'])).not.toThrow()
   })
 
   it('reports a dead link the way the author wrote it', () => {

@@ -100,6 +100,11 @@ function decodeEntities(text: string): string {
 /** A comment, or a tag with its whole name and with any `>` inside quoted attribute values. */
 const HTML_TAG = /<!--[\s\S]*?(?:-->|$)|<(\/?)([a-z][^\s/>]*)[^>=]*(?:=(?:\s*"[^"]*"|\s*'[^']*'|(?!\s*["']))[^>=]*)*>/gi
 const RAW_TEXT = new Set(['script', 'style', 'template', 'textarea', 'title'])
+/** Spans in which a closing tag does not end the element: a comment in a template, a nested script in a commented script. */
+const HIDDEN_CLOSE: Record<string, string> = {
+  template: '<!--[\\s\\S]*?(?:-->|$)|',
+  script: '<!--(?:(?!-->|</script)[\\s\\S])*<script[\\s/>][\\s\\S]*?(?:</script|-->)|',
+}
 const PAGE_BODIES = ['main', 'article', 'body']
 
 interface ElementSpan {
@@ -118,8 +123,7 @@ function elementSpans(html: string): Map<string, ElementSpan> {
     const span = spans.get(name)
     if (RAW_TEXT.has(name) && match[1] === '') {
       const start = tag.lastIndex
-      // Only a template can hold a comment; in the others `<!--` is text.
-      const close = new RegExp(`${name === 'template' ? '<!--[\\s\\S]*?(?:-->|$)|' : ''}(</${name}(?=[\\s/>]))`, 'gi')
+      const close = new RegExp(`${HIDDEN_CLOSE[name] ?? ''}(</${name}(?=[\\s/>]))`, 'gi')
       close.lastIndex = start
       let closing = close.exec(html)
       while (closing !== null && closing[1] === undefined) closing = close.exec(html)

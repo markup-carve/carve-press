@@ -482,15 +482,15 @@ interface NotationComment {
   isJsxStyle: boolean
 }
 
-/** A string the notation transformers take for a comment. */
-const NOTATION_STRING = /^\s*(["']).*\[!code.*\1/
+/** The notation transformers take a quote for a comment opener, which it is only in these languages. */
+const QUOTE_COMMENT_LANGS = new Set(['abap', 'vb', 'vim', 'viml', 'vimscript'])
 
-function copiedLine(authored: string, tokens: { node: HastNode; text: string }[], comments: Map<HastNode, NotationComment>): string {
+function copiedLine(authored: string, tokens: { node: HastNode; text: string }[], comments: Map<HastNode, NotationComment>, quoteComments: boolean): string {
   const parts = tokens.map(({ text }) => text)
   let changed = false
   tokens.forEach(({ node, text }, index) => {
     const comment = comments.get(node)
-    if (comment === undefined || NOTATION_STRING.test(text)) return
+    if (comment === undefined || (!quoteComments && /^\s*["']/.test(text))) return
     const [open, left, close = ''] = comment.info
     if (open.trim().length + left.length + close.trim().length >= text.trim().length) return
     changed = true
@@ -508,7 +508,7 @@ function copiedLine(authored: string, tokens: { node: HastNode; text: string }[]
  * The copy payload is the authored code without the notation the highlighter
  * consumed; notation in a string is code.
  */
-function copyPayload(source: string): { before: ShikiTransformer; after: ShikiTransformer; text(): string } {
+function copyPayload(source: string, lang: string): { before: ShikiTransformer; after: ShikiTransformer; text(): string } {
   let lines: { node: HastNode; text: string }[][] = []
   let payload = source
   return {
@@ -527,7 +527,7 @@ function copyPayload(source: string): { before: ShikiTransformer; after: ShikiTr
         const comments = new Map((data?._shiki_notation ?? []).map((comment) => [comment.token, comment]))
         payload = source
           .split('\n')
-          .map((text, index) => copiedLine(text, lines[index] ?? [], comments))
+          .map((text, index) => copiedLine(text, lines[index] ?? [], comments, QUOTE_COMMENT_LANGS.has(lang)))
           .join('\n')
       },
     },
@@ -632,7 +632,7 @@ export async function createShikiHighlighter(opts: ShikiOptions): Promise<ShikiH
     // captures that block's markers while Shiki tokenizes. The cast bridges the
     // grammars' Shiki 4 typings to Shiki 1; the hooks it uses exist in both.
     const isLanguageDiff = directives?.classes?.includes('diff') === true
-    const copy = copyPayload(content)
+    const copy = copyPayload(content, lang)
     const html = highlighter.codeToHtml(content, {
       lang,
       themes: { light: opts.themes.light, dark: opts.themes.dark },
