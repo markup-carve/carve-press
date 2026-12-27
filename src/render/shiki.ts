@@ -482,7 +482,7 @@ interface NotationComment {
   isJsxStyle: boolean
 }
 
-/** The notation transformers take a quote for a comment opener, which it is only in these languages. */
+/** The notation transformers take a quote for a comment opener, which it is only in these languages, and there only when it stays open. */
 const QUOTE_COMMENT_LANGS = new Set(['abap', 'vb', 'vim', 'viml', 'vimscript'])
 
 function copiedLine(authored: string, tokens: { node: HastNode; text: string }[], comments: Map<HastNode, NotationComment>, quoteComments: boolean): string {
@@ -490,7 +490,7 @@ function copiedLine(authored: string, tokens: { node: HastNode; text: string }[]
   let changed = false
   tokens.forEach(({ node, text }, index) => {
     const comment = comments.get(node)
-    if (comment === undefined || (!quoteComments && /^\s*["']/.test(text))) return
+    if (comment === undefined || (quoteComments ? /^\s*(["']).*\[!code.*\1/ : /^\s*["']/).test(text)) return
     const [open, left, close = ''] = comment.info
     if (open.trim().length + left.length + close.trim().length >= text.trim().length) return
     changed = true

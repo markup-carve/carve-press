@@ -261,6 +261,7 @@ describe('createShikiExtension', () => {
     ['a comment kept beside a highlighted word', 'js', 'let foo = 1 // [!code word:foo]\nfoo++ // keep foo [!code highlight]', 'let foo = 1\nfoo++ // keep foo'],
     ['a string that goes on in the next line', 'bash', 'echo "[!code ++]\nfoo"', 'echo "[!code ++]\nfoo"'],
     ['a comment that starts with a quote', 'vb', "Dim a ' [!code ++]", 'Dim a'],
+    ['a string in a language with quote comments', 'vb', 'Dim s = "[!code ++]"', 'Dim s = "[!code ++]"'],
     ['an unknown notation', 'js', 'let a // [!code nope]', 'let a // [!code nope]'],
     ['JSX without a spaced comment', 'jsx', 'const a = <p>{ /* [!code highlight] */ }</p>', 'const a = <p></p>'],
     ['JSX without its comment', 'jsx', 'const a = <p>{/* [!code highlight] */}</p>', 'const a = <p></p>'],

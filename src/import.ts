@@ -103,7 +103,7 @@ const RAW_TEXT = new Set(['script', 'style', 'template', 'textarea', 'title'])
 /** Spans in which a closing tag does not end the element: a comment in a template, a nested script in a commented script. */
 const HIDDEN_CLOSE: Record<string, string> = {
   template: '<!--[\\s\\S]*?(?:-->|$)|',
-  script: '<!--(?:(?!-->|</script)[\\s\\S])*<script[\\s/>][\\s\\S]*?(?:</script|-->)|',
+  script: '<!--(?!-?>)(?:(?!-->|</script)[\\s\\S])*<script[\\s/>][\\s\\S]*?(?:</script|-->)|',
 }
 const PAGE_BODIES = ['main', 'article', 'body']
 
