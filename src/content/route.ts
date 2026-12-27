@@ -16,6 +16,15 @@ export function outPathForRoute(route: string, cleanUrls: boolean): string {
   return cleanUrls ? `${trimmed}/index.html` : `${trimmed}.html`
 }
 
+/** Percent-decodes a URL path; one with a malformed escape is taken as written. */
+export function decodePath(path: string): string {
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
+  }
+}
+
 /**
  * Collapse a directory route to its canonical key: `/foo/` and `/foo` name the
  * same page under cleanUrls and write the same output file, so duplicate

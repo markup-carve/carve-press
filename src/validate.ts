@@ -4,6 +4,7 @@ import { lint, positionOf, type Diagnostic, type LintPlatform } from '@markup-ca
 import { fileSystemResolver } from '@markup-carve/carve/node'
 import type { NavItem, SidebarConfigGroup, SidebarItem, ThemeConfig } from './config.js'
 import type { Page } from './content/discover.js'
+import { decodePath, outPathForRoute } from './content/route.js'
 import { BuildError } from './errors.js'
 import type { RenderedPage } from './render/page.js'
 
@@ -46,6 +47,35 @@ function stripBase(href: string, base: string): string {
   return `/${href.slice(base.length)}`
 }
 
+const NAMED_REFERENCES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+
+function decodeReferences(value: string): string {
+  if (!value.includes('&')) return value
+  return value.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d{1,6})|#x([0-9a-f]{1,5}));/gi, (whole, name, decimal, hex) =>
+    name === undefined
+      ? String.fromCodePoint(decimal === undefined ? Number.parseInt(hex, 16) : Number(decimal))
+      : (NAMED_REFERENCES[name] ?? whole),
+  )
+}
+
+export interface PublishedSite {
+  cleanUrls?: boolean
+  /** Files copied from `publicDir`, relative to the site root. */
+  files?: readonly string[]
+}
+
+/** Whether a site path names something the build publishes, resolved as a static host does. */
+function publishedPaths(routes: Set<string>, { cleanUrls = true, files = [] }: PublishedSite): (path: string) => boolean {
+  const published = new Set(files)
+  for (const route of routes) published.add(outPathForRoute(route, cleanUrls))
+  return (path) => {
+    if (routes.has(path)) return true
+    const file = decodePath(path).slice(1)
+    if (file === '' || file.endsWith('/')) return published.has(`${file}index.html`)
+    return published.has(file) || (cleanUrls && published.has(`${file}/index.html`))
+  }
+}
+
 /**
  * Every dead link is reported in one error. One-at-a-time reporting turns a
  * 42-page migration into 42 build cycles.
@@ -55,16 +85,17 @@ export function validateLinks(
   routes: Set<string>,
   ignore: boolean,
   base = '/',
+  site: PublishedSite = {},
 ): void {
   if (ignore) return
+  const isPublished = publishedPaths(routes, site)
   const dead: string[] = []
   for (const rendered of pages) {
     for (const match of rendered.html.matchAll(RE_HREF)) {
-      const href = match[1]!
+      const href = decodeReferences(match[1]!)
       if (!isInternal(href)) continue
       const authoredHref = stripBase(href, base)
-      const route = routeWithoutHashOrQuery(authoredHref)
-      if (!routes.has(route)) dead.push(`${rendered.page.relPath}: ${authoredHref}`)
+      if (!isPublished(routeWithoutHashOrQuery(authoredHref))) dead.push(`${rendered.page.relPath}: ${authoredHref}`)
     }
   }
   if (dead.length > 0) {
@@ -124,7 +155,7 @@ export function validateNav(theme: ThemeConfig, routes: Set<string>): void {
   const navLinks: string[] = []
   walkNav(theme.nav, navLinks)
   for (const link of navLinks) {
-    if (link.startsWith('/') && !routes.has(link)) bad.push(`nav entries point at no route: ${link}`)
+    if (isInternal(link) && !routes.has(link)) bad.push(`nav entries point at no route: ${link}`)
   }
 
   for (const [key, groups] of Object.entries(theme.sidebar)) {
@@ -140,7 +171,7 @@ export function validateNav(theme: ThemeConfig, routes: Set<string>): void {
     const seen = new Set<string>()
     const duplicates = new Set<string>()
     for (const link of links) {
-      if (link.startsWith('/') && !routes.has(link)) {
+      if (isInternal(link) && !routes.has(link)) {
         bad.push(`sidebar "${key}" entries point at no route: ${link}`)
       }
       if (seen.has(link)) duplicates.add(link)
