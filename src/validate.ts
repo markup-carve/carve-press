@@ -71,7 +71,7 @@ function publishedPaths(routes: Set<string>, { cleanUrls = true, files = [] }: P
   return (path) => {
     const decoded = decodePath(path)
     if (decoded === undefined) return false
-    if (routes.has(decoded)) return true
+    if (path === decoded && routes.has(path)) return true
     const file = decoded.slice(1)
     if (file === '' || file.endsWith('/')) return published.has(`${file}index.html`)
     return published.has(file) || (cleanUrls && published.has(`${file}/index.html`))

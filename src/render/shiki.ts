@@ -491,7 +491,7 @@ function isString(token: ThemedToken): boolean {
 /** The highlighter takes a mark at the end of the remaining comment for an empty comment, as in `50%` or `C#`. */
 function droppedMark(body: string, left: string): string {
   const rest = body.replace(/\[!code (?:\\\]|[^\]])+\]/g, (notation) => (left.includes(notation) ? notation : ''))
-  const mark = /\S(\/\/|["'#]|;{1,2}|%{1,2}|--)$/.exec(rest.trimEnd())?.[1] ?? ''
+  const mark = /(?<=\S)(?<![;%/-])(\/\/|["'#]|;{1,2}|%{1,2}|--)$/.exec(rest.trimEnd())?.[1] ?? ''
   return left.trimEnd().endsWith(mark) ? '' : mark
 }
 

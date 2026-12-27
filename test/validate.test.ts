@@ -84,6 +84,7 @@ describe('validateLinks', () => {
   it('accepts routes and .html files when clean URLs are off', () => {
     const site = { cleanUrls: false }
     for (const href of ['/guide.html', '/guide', '/ref/']) expect(check(href, ['/guide', '/ref/'], '/', site)).not.toThrow()
+    expect(check('/caf%C3%A9', ['/café'], '/', site)).toThrow(/dead/)
     for (const href of ['/guide/', '/ref']) expect(check(href, ['/guide', '/ref/'], '/', site)).toThrow(/dead/)
   })
 

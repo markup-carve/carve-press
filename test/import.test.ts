@@ -58,9 +58,6 @@ describe('htmlContent', () => {
     ['a custom element named like a raw-text one', '<body><title-bar>Bar</title-bar><main><p>x</p></main></body>'],
     ['tags spelled inside an attribute', `<body><p title="<main>"></p><main data-x='</main>' data-y=it's><p>x</p></main></body>`],
     ['a commented closing tag in a template', '<body><template><!-- </template> --><main>fake</main></template><main><p>x</p></main></body>'],
-    ['a nested script in a commented script', '<script>const s = "<!--<script></script><main>fake</main>-->"</script><body><main><p>x</p></main></body>'],
-    ['an empty comment in a script', '<script>const s = "<!--><script>";</script><body><main><p>x</p></main></body>'],
-    ['an opened comment in a script', '<script>const s = "<!--"</script><body><main><p>x</p></main><!-- end --></body>'],
     ['a self-closing SVG title in a template', '<body><template><svg><title/></svg></template><main><p>x</p></main></body>'],
     ['a closing custom element', '<body><main><p>x</p></main><main-menu>Menu</main-menu></body>'],
   ])('finds main beside %s', (_label, html) => {

@@ -19,7 +19,7 @@ const customGrammar = {
 } satisfies LanguageRegistration
 
 const ext = await createShikiExtension({
-  langs: ['bash', 'html', 'js', 'jsx', 'php', 'vb'],
+  langs: ['bash', 'html', 'js', 'jsx', 'lisp', 'php', 'vb'],
   themes: { light: 'github-light', dark: 'github-dark' },
 })
 
@@ -276,6 +276,7 @@ describe('createShikiExtension', () => {
     ['a word notation that ends in a backslash', 'js', "const s = '\\\\' // text [!code word:\\]", "const s = '\\\\' // text"],
     ['a mark before a notation the page keeps', 'js', 'let x // 50% [!code ++] [!code ++]', 'let x // 50% [!code ++]'],
     ['a mark before a word notation', 'js', 'const x = arr[0] // 50% [!code word:arr[0\\]]', 'const x = arr[0] // 50%'],
+    ['a comment without the opener at its end', 'lisp', ';; text ;; [!code highlight]', ';; text'],
     ['slashes at the end of a comment', 'js', 'let x // https:// [!code ++]', 'let x // https://'],
     ['an unknown notation', 'js', 'let a // [!code nope]', 'let a // [!code nope]'],
     ['JSX without a spaced comment', 'jsx', 'const a = <p>{ /* [!code highlight] */ }</p>', 'const a = <p></p>'],
