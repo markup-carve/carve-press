@@ -19,7 +19,7 @@ const customGrammar = {
 } satisfies LanguageRegistration
 
 const ext = await createShikiExtension({
-  langs: ['js', 'jsx', 'php'],
+  langs: ['bash', 'html', 'js', 'jsx', 'lisp', 'php', 'vb'],
   themes: { light: 'github-light', dark: 'github-dark' },
 })
 
@@ -259,6 +259,25 @@ describe('createShikiExtension', () => {
     ['a highlighted word after a comment character', 'php', '#foo // [!code word:foo]', '#foo'],
     ['a string beside a notation', 'js', 'const s = "[!code ++]"; // [!code highlight]', 'const s = "[!code ++]";'],
     ['a comment kept beside a highlighted word', 'js', 'let foo = 1 // [!code word:foo]\nfoo++ // keep foo [!code highlight]', 'let foo = 1\nfoo++ // keep foo'],
+    ['a string that goes on in the next line', 'bash', 'echo "[!code ++]\nfoo"', 'echo "[!code ++]\nfoo"'],
+    ['a comment that starts with a quote', 'vb', "Dim a ' [!code ++]", 'Dim a'],
+    ['a string in a language with quote comments', 'vb', 'Dim s = "[!code ++]"', 'Dim s = "[!code ++]"'],
+    ['a notation inside a template literal', 'js', 'const s = `\n// show [!code focus]\n`', 'const s = `\n// show [!code focus]\n`'],
+    ['the end of a comment as written', 'js', 'let n = 0.5 // 50% [!code highlight]', 'let n = 0.5 // 50%'],
+    ['a block comment that also held a notation', 'js', 'let n /* C# [!code highlight] */ = 1', 'let n /* C#*/ = 1'],
+    ['the text after a notation', 'bash', 'echo hi # [!code highlight] note', 'echo hi # note'],
+    ['an indented comment with text after a notation', 'js', '  // [!code highlight] note', '  // note'],
+    ['quoted text of a page', 'html', '<p>\n"[!code ++]"\n</p>', '<p>\n"[!code ++]"\n</p>'],
+    ['a comment after an escaped word notation', 'js', 'const x = arr[0] // lookup [!code word:arr[0\\]]', 'const x = arr[0] // lookup'],
+    ['a second notation of the same kind', 'js', 'let x // text [!code ++] [!code ++]', 'let x // text [!code ++]'],
+    ['a notation the page keeps after another one', 'js', 'let x // [!code ++] [!code --]', 'let x // [!code --]'],
+    ['a quoted word at the end of a comment', 'js', 'let x // say "hi" [!code ++]', 'let x // say "hi"'],
+    ['a mark after a notation', 'js', 'let x // [!code highlight] 50%', 'let x // 50%'],
+    ['a word notation that ends in a backslash', 'js', "const s = '\\\\' // text [!code word:\\]", "const s = '\\\\' // text"],
+    ['a mark before a notation the page keeps', 'js', 'let x // 50% [!code ++] [!code ++]', 'let x // 50% [!code ++]'],
+    ['a mark before a word notation', 'js', 'const x = arr[0] // 50% [!code word:arr[0\\]]', 'const x = arr[0] // 50%'],
+    ['a comment without the opener at its end', 'lisp', ';; text ;; [!code highlight]', ';; text'],
+    ['slashes at the end of a comment', 'js', 'let x // https:// [!code ++]', 'let x // https://'],
     ['an unknown notation', 'js', 'let a // [!code nope]', 'let a // [!code nope]'],
     ['JSX without a spaced comment', 'jsx', 'const a = <p>{ /* [!code highlight] */ }</p>', 'const a = <p></p>'],
     ['JSX without its comment', 'jsx', 'const a = <p>{/* [!code highlight] */}</p>', 'const a = <p></p>'],

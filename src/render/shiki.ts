@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { bundledLanguages, bundledLanguagesAlias, createHighlighter, type Highlighter } from 'shiki'
-import type { LanguageRegistration, ShikiTransformer } from 'shiki'
+import type { LanguageRegistration, ShikiTransformer, ThemedToken } from 'shiki'
 import {
   transformerNotationDiff,
   transformerNotationErrorLevel,
@@ -482,20 +482,31 @@ interface NotationComment {
   isJsxStyle: boolean
 }
 
-/** A string the notation transformers take for a comment. */
-const NOTATION_STRING = /^\s*(["']).*\[!code.*\1/
+function isString(token: ThemedToken): boolean {
+  const scopes = (token.explanation ?? []).flatMap((part) => part.scopes.map(({ scopeName }) => scopeName))
+  if (scopes.some((name) => name.startsWith('comment'))) return false
+  return /^\s*["']/.test(token.content) || scopes.some((name) => name.startsWith('string'))
+}
+
+/** The highlighter takes a mark at the end of the remaining comment for an empty comment, as in `50%` or `C#`. */
+function droppedMark(body: string, left: string): string {
+  const rest = body.replace(/\[!code (?:\\\]|[^\]])+\]/g, (notation) => (left.includes(notation) ? notation : ''))
+  const mark = /(?<=\S)(?<![;%/-])(\/\/|["'#]|;{1,2}|%{1,2}|--)$/.exec(rest.trimEnd())?.[1] ?? ''
+  return left.trimEnd().endsWith(mark) ? '' : mark
+}
 
 function copiedLine(authored: string, tokens: { node: HastNode; text: string }[], comments: Map<HastNode, NotationComment>): string {
   const parts = tokens.map(({ text }) => text)
   let changed = false
   tokens.forEach(({ node, text }, index) => {
     const comment = comments.get(node)
-    if (comment === undefined || NOTATION_STRING.test(text)) return
+    if (comment === undefined) return
     const [open, left, close = ''] = comment.info
     if (open.trim().length + left.length + close.trim().length >= text.trim().length) return
     changed = true
     const space = /^\s*/.exec(text)![0]
-    parts[index] = left === '' ? space : `${space}${open.trimStart()}${left}${close}`
+    const body = text.trim().slice(open.trim().length, close === '' ? undefined : -close.trim().length)
+    parts[index] = left === '' ? space : `${space}${open.trim()}${left}${droppedMark(body, left)}${close}`
     if (left !== '' || !comment.isJsxStyle) return
     parts[index - 1] = /^\s*/.exec(tokens[index - 1]!.text)![0]
     parts[index] = ''
@@ -511,9 +522,13 @@ function copiedLine(authored: string, tokens: { node: HastNode; text: string }[]
 function copyPayload(source: string): { before: ShikiTransformer; after: ShikiTransformer; text(): string } {
   let lines: { node: HastNode; text: string }[][] = []
   let payload = source
+  const strings = new Set<HastNode>()
   return {
     before: {
       name: 'carve-press-copy-authored',
+      span(node, _line, _col, _lineElement, token) {
+        if (isString(token)) strings.add(node)
+      },
       code(code) {
         lines = code.children.flatMap((line) =>
           line.type === 'element' ? [line.children.map((node) => ({ node, text: hastText(node) }))] : [],
@@ -524,7 +539,7 @@ function copyPayload(source: string): { before: ShikiTransformer; after: ShikiTr
       name: 'carve-press-copy-consumed',
       code(code) {
         const data = code.data as { _shiki_notation?: NotationComment[] } | undefined
-        const comments = new Map((data?._shiki_notation ?? []).map((comment) => [comment.token, comment]))
+        const comments = new Map((data?._shiki_notation ?? []).filter((comment) => !strings.has(comment.token)).map((comment) => [comment.token, comment]))
         payload = source
           .split('\n')
           .map((text, index) => copiedLine(text, lines[index] ?? [], comments))
@@ -637,6 +652,8 @@ export async function createShikiHighlighter(opts: ShikiOptions): Promise<ShikiH
       lang,
       themes: { light: opts.themes.light, dark: opts.themes.dark },
       defaultColor: 'light',
+      // The scopes tell a string from a comment; they cost a second tokenization.
+      ...(content.includes('[!code') ? { includeExplanation: 'scopeName' as const } : {}),
       transformers: [
         copy.before,
         ...baseTransformers,
