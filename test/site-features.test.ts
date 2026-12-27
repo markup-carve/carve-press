@@ -77,6 +77,38 @@ describe('P2 site features', () => {
     expect(feed).not.toContain('Draft')
   })
 
+  it.each([
+    ['`{{ file.crv }}`', '{{ file.crv }}'],
+    ['`*literal*` and `<b>`', '*literal* and &lt;b&gt;'],
+    ['\\*unclosed and \\{.a\\}', '*unclosed and {.a}'],
+    ['\\# no heading', '# no heading'],
+    ['It\'s *one* "quoted" -- text...', 'It’s one “quoted” – text…'],
+  ])('lists the first paragraph %j as plain text', async (paragraph, expected) => {
+    const { root } = await site({
+      'index.crv': '# Home\n',
+      'blog/a.crv': `---\ndate: 2026-01-01\n---\n# A\n\n${paragraph}\n`,
+      'blog/b.crv': `---\ndate: 2026-01-02\n---\n# B\n\n%% #region summary\n${paragraph}\n%% #endregion\n`,
+    })
+    const outDir = await build(root, { blog: { dir: 'blog', route: '/blog/' } })
+    const index = await readFile(resolve(outDir, 'blog/index.html'), 'utf8')
+    expect(index.split(`<p>${expected}</p>`)).toHaveLength(3)
+  })
+
+  it('titles a blog card with the H1 of a post without a frontmatter title', async () => {
+    const { root } = await site({
+      'index.crv': '# Home\n',
+      'blog/a.crv': '---\ndate: 2026-01-01\ntags: [News]\n---\n# Real `*Title*`, isn\'t it\n\nText.\n',
+      'blog/b.crv': '---\ndate: 2026-01-02\ntitle: Set [here]\n---\n# Other\n\nText.\n',
+    })
+    const outDir = await build(root, { blog: { dir: 'blog', route: '/blog/' } })
+    for (const listing of ['blog/index.html', 'blog/tags/news/index.html']) {
+      const html = await readFile(resolve(outDir, listing), 'utf8')
+      expect(html).toContain('<a href="/blog/a">Real *Title*, isn’t it</a>')
+      expect(html).not.toContain('blog/a.crv')
+    }
+    expect(await readFile(resolve(outDir, 'blog/index.html'), 'utf8')).toContain('<a href="/blog/b">Set [here]</a>')
+  })
+
   it('fails blog posts with invalid date or tags as SourceError', async () => {
     const { root } = await site({
       'blog/a.crv': '---\ntitle: A\ndate: nope\ntags: tag\n---\n# A\n',

@@ -2,6 +2,7 @@ import { includeRegion, parse } from '@markup-carve/carve'
 
 interface TextNode {
   type: string
+  level?: number
   value?: string
   glyph?: string
   children?: TextNode[]
@@ -39,7 +40,8 @@ function plain(nodes: TextNode[]): string {
     .trim()
 }
 
-function blocks(source: string): TextNode[] {
+/** The top-level blocks of a page, for the functions below that read the same page. */
+export function blocks(source: string): TextNode[] {
   return (parse(source) as unknown as TextNode).children ?? []
 }
 
@@ -75,7 +77,16 @@ export function regionExcerpt(source: string): string | undefined {
 }
 
 /** The plain text of the first paragraph of the parsed page; headings, code and comments are skipped. */
-export function proseExcerpt(source: string): string {
-  const paragraph = firstParagraph(blocks(source))
+export function proseExcerpt(source: string, nodes = blocks(source)): string {
+  const paragraph = firstParagraph(nodes)
   return paragraph === undefined ? '' : plain([paragraph])
+}
+
+/** The plain text of the first H1, which titles a page without a frontmatter title. */
+export function headingTitle(nodes: TextNode[]): string | undefined {
+  for (const node of nodes) {
+    const title = node.type === 'heading' && node.level === 1 ? plain([node]) : headingTitle(node.children ?? [])
+    if (title !== undefined && title !== '') return title
+  }
+  return undefined
 }
