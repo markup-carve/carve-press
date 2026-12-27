@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { buildSite } from '../src/build.js'
@@ -347,6 +348,119 @@ describe('files of earlier builds', () => {
   })
 })
 
+describe('a build whose sources or output are not as expected', () => {
+  it('keeps the pages of a source folder that became a link', async () => {
+    const { root, build } = await site({ ...old, 'docs/s/b.crv': '# B\n', 'public/i/x.svg': '<svg/>' })
+    const at = (name: string): string => resolve(root, name)
+    await build()
+    await rename(at('docs'), at('real'))
+    await symlink(at('real'), at('docs'))
+    expect(await build()).toEqual([])
+    // The build does not read a linked folder below srcDir or publicDir.
+    await rename(at('real/s'), at('s'))
+    await symlink(at('s'), at('real/s'))
+    await rename(at('public/i'), at('i'))
+    await symlink(at('i'), at('public/i'))
+    expect(await build()).toEqual([])
+    await rm(at('real/s'))
+    await rm(at('public/i'))
+    expect(await build()).toEqual(['i/x.svg', 's/b/index.html'])
+  })
+
+  it('removes nothing when no page is left', async () => {
+    const { build, remove, write, out } = await site(old, { ignoreDeadLinks: true })
+    await build()
+    await removeOld(remove)
+    await remove('docs/index.crv')
+    expect(await build()).toEqual([])
+    expect(existsSync(out('old/index.html')) && existsSync(out('index.html'))).toBe(true)
+    await expect(build({ srcDir: 'dosc' })).rejects.toThrow('cannot read content directory')
+    await write('docs/index.crv', '# Home\n')
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  })
+
+  it('replaces a folder by a file of its name and the reverse', async () => {
+    const { root, build, remove, write } = await site({ 'public/x/y.txt': 'y' })
+    await build()
+    await rm(resolve(root, 'public/x'), { recursive: true })
+    await write('public/x', 'x')
+    expect(await build()).toEqual(['x/y.txt'])
+    await remove('public/x')
+    await write('public/x/y.txt', 'y')
+    expect(await build()).toEqual(['x'])
+    await rm(resolve(root, 'public/x'), { recursive: true })
+    await write('public/x', 'x')
+    await build()
+    await remove('public/x')
+    await write('docs/x.crv', '# X\n')
+    expect(await build()).toEqual(['x'])
+    expect(await build()).toEqual([])
+  })
+
+  it('does not replace a folder that holds a file of someone else', async () => {
+    const { root, build, write, out } = await site({ 'public/x/y.txt': 'y' })
+    await build()
+    await writeFile(out('x/own.txt'), 'mine')
+    await rm(resolve(root, 'public/x'), { recursive: true })
+    await write('public/x', 'x')
+    await expect(build()).rejects.toThrow()
+    expect(existsSync(out('x/own.txt')) && existsSync(out('x/y.txt'))).toBe(true)
+  })
+
+  it('keeps a page that another build wrote while this one ran', async () => {
+    const { root, build, write, out } = await site()
+    await build()
+    let nested = false
+    const during: SiteExtension = {
+      name: 'during',
+      setup: (bus) =>
+        bus.on('buildCompleted', async () => {
+          if (nested) return
+          nested = true
+          await write('docs/new.crv', '# New\n')
+          await build()
+        }),
+    }
+    expect(await build({ extensions: [during] })).toEqual([])
+    expect(existsSync(out('new/index.html'))).toBe(true)
+    await rm(resolve(root, 'docs/new.crv'))
+    expect(await build()).toEqual(['new/index.html'])
+  })
+
+  it.each(['docs/old.crv', 'public/old.svg', 'docs/other.crv'])('removes nothing when %s appears while the build runs', async (name) => {
+    const { build, remove, write } = await site(old)
+    await build()
+    await removeOld(remove)
+    const during: SiteExtension = {
+      name: 'during',
+      setup: (bus) => bus.on('buildCompleted', async () => write(name, 'x\n')),
+    }
+    expect(await build({ extensions: [during] })).toEqual([])
+    await remove(name)
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  })
+
+  it.skipIf(process.platform === 'win32')('does not read a pipe that stands in the place of a file', async () => {
+    const { build, remove, out } = await site(old)
+    await build()
+    await removeOld(remove)
+    await rm(out('old.svg'))
+    execFileSync('mkfifo', [out('old.svg')])
+    expect(await build()).toEqual(['old/index.html'])
+    expect(existsSync(out('old.svg'))).toBe(true)
+  }, 20_000)
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('keeps a file it cannot read, and its entry', async () => {
+    const { build, remove, out } = await site(old)
+    await build()
+    await removeOld(remove)
+    await chmod(out('old.svg'), 0)
+    expect(await build()).toEqual(['old/index.html'])
+    await chmod(out('old.svg'), 0o644)
+    expect(await build()).toEqual(['old.svg'])
+  })
+})
+
 describe('builds of two source folders into one output folder', () => {
   const two = { 'docs/a.crv': '# A\n', 'docs/b.crv': '# B\n', 'v1/index.crv': '# V1\n', 'v1/c.crv': '# C\n', 'v1/d.crv': '# D\n' }
   const v1 = { srcDir: 'v1' }
@@ -439,6 +553,24 @@ describe('builds of two source folders into one output folder', () => {
     await remove('other/target.txt')
     expect(await build(other)).toEqual([])
     expect(await readFile(out('alias.txt'), 'utf8')).toBe('x')
+  })
+
+  it('leaves a file to its writer when an extension of the other build links to it', async () => {
+    const { build, remove, out } = await site({ ...two, 'public/l.txt': 'l', 'other/t.txt': 't' })
+    const other = { ...v1, publicDir: 'other' }
+    await build(other)
+    const relink: SiteExtension = {
+      name: 'relink',
+      setup: (bus) =>
+        bus.on('buildCompleted', async () => {
+          await rm(out('l.txt'))
+          await symlink('t.txt', out('l.txt'))
+        }),
+    }
+    await build({ extensions: [relink] })
+    await rm(out('l.txt'))
+    await remove('other/t.txt')
+    expect(await build(other)).toEqual(['t.txt'])
   })
 
   it('claims a file for neither build when something else changed it', async () => {
