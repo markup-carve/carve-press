@@ -2,8 +2,12 @@ import { includeRegion, parse } from '@markup-carve/carve'
 
 interface TextNode {
   type: string
+  level?: number
   value?: string
   glyph?: string
+  text?: string
+  href?: string
+  options?: { code?: boolean | string }
   children?: TextNode[]
 }
 
@@ -24,6 +28,10 @@ function collect(node: TextNode, out: string[]): void {
     out.push(node.value ?? '')
     return
   }
+  if (node.type === 'autolink') {
+    out.push(node.text ?? node.href ?? '')
+    return
+  }
   for (const child of node.children ?? []) collect(child, out)
 }
 
@@ -39,7 +47,8 @@ function plain(nodes: TextNode[]): string {
     .trim()
 }
 
-function blocks(source: string): TextNode[] {
+/** The top-level blocks of a page, for the functions below that read the same page. */
+export function blocks(source: string): TextNode[] {
   return (parse(source) as unknown as TextNode).children ?? []
 }
 
@@ -75,7 +84,23 @@ export function regionExcerpt(source: string): string | undefined {
 }
 
 /** The plain text of the first paragraph of the parsed page; headings, code and comments are skipped. */
-export function proseExcerpt(source: string): string {
-  const paragraph = firstParagraph(blocks(source))
+export function proseExcerpt(source: string, nodes = blocks(source)): string {
+  const paragraph = firstParagraph(nodes)
   return paragraph === undefined ? '' : plain([paragraph])
+}
+
+/**
+ * The plain text of the first H1, which titles a page without a frontmatter
+ * title. Empty when an include that can hold an H1 comes first.
+ */
+export function headingTitle(nodes: TextNode[]): string | undefined {
+  for (const node of nodes) {
+    if (node.type === 'include') {
+      if (node.options?.code) continue
+      return ''
+    }
+    const title = node.type === 'heading' && node.level === 1 ? plain([node]) : headingTitle(node.children ?? [])
+    if (title !== undefined) return title
+  }
+  return undefined
 }
