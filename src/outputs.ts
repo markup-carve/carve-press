@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, lstatSync, statSync } from 'node:fs'
 import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { withLock } from './lock.js'
 import { sha256 } from './render-cache.js'
 
 const FORMAT = 2
@@ -85,20 +86,6 @@ function parseList(text: string | undefined, outDir: string): Map<string, Files>
   }
 }
 
-/** The last update of each list, so that builds in one process take turns. */
-const updates = new Map<string, Promise<unknown>>()
-
-async function inTurn<T>(list: string, update: () => Promise<T>): Promise<T> {
-  const turn = (updates.get(list) ?? Promise.resolve()).then(update)
-  const done = turn.catch(() => undefined)
-  updates.set(list, done)
-  try {
-    return await turn
-  } finally {
-    if (updates.get(list) === done) updates.delete(list)
-  }
-}
-
 /** Names the file a path leads to, also through a link or in another spelling. */
 function identity(path: string): string | undefined {
   try {
@@ -136,7 +123,7 @@ export class OutputFiles {
     private realOutDir: string,
     /** What builds of other source folders wrote; until `settle`, of every one. */
     private others: Map<string, Files>,
-    /** The list as last read, first when this build started. */
+    /** The list as it was when this build started. */
     private text: string | undefined,
     private stamps: Map<string, string | undefined>,
     private state: 'tracked' | 'moved' | 'off',
@@ -213,7 +200,19 @@ export class OutputFiles {
    */
   async finish(mayRemove: () => Promise<boolean>): Promise<{ removed: string[]; error?: Error }> {
     if (this.state === 'off') return { removed: [] }
-    return inTurn(listFile(this.root, this.realOutDir), () => this.removeStale(mayRemove))
+    try {
+      return await this.inTurn(() => this.removeStale(mayRemove))
+    } catch (error) {
+      return { removed: [], error: error instanceof Error ? error : new Error(String(error)) }
+    }
+  }
+
+  /** Runs `update` while no other build updates the list. */
+  private async inTurn<T>(update: () => Promise<T>): Promise<T> {
+    if ((await realOrSelf(this.outDir)) !== this.realOutDir) throw new Error(`${this.outDir} leads to another folder than before the build`)
+    const file = listFile(this.root, this.realOutDir)
+    await mkdir(dirname(file), { recursive: true })
+    return withLock(`${file}.lock`, update)
   }
 
   private async removeStale(mayRemove: () => Promise<boolean>): Promise<{ removed: string[]; error?: Error }> {
@@ -250,11 +249,6 @@ export class OutputFiles {
         files.set(below, hash)
         continue
       }
-      // Another process may just have claimed the file.
-      if ((await readText(listFile(this.root, this.realOutDir))) !== this.text) {
-        files.set(below, hash)
-        continue
-      }
       try {
         await unlink(path)
         removed.push(below)
@@ -270,23 +264,22 @@ export class OutputFiles {
   /** After a failed build, lists what it wrote beside the older files, so that a later build can remove either. */
   async fail(): Promise<void> {
     if (this.state === 'off' || this.written.size === 0) return
-    await inTurn(listFile(this.root, this.realOutDir), async () => {
+    const update = async (): Promise<unknown> => {
       await this.refresh()
-      await this.store(new Map([...this.previous, ...(await this.writtenHashes())]))
-    })
+      return this.store(new Map([...this.previous, ...(await this.writtenHashes())]))
+    }
+    // The error that made the build fail matters more.
+    await this.inTurn(update).catch(() => undefined)
   }
 
   /** Reads the list again and tells whether another build changed it since this one started. */
   private async refresh(): Promise<boolean> {
     const text = await readText(listFile(this.root, this.realOutDir))
     if (text === this.text) return false
-    this.text = text
     const listed = parseList(text, this.outDir)
-    if (listed.size > 0) {
-      this.previous = listed.get(this.source) ?? new Map()
-      listed.delete(this.source)
-      this.others = listed
-    }
+    this.previous = listed.get(this.source) ?? new Map()
+    listed.delete(this.source)
+    this.others = listed
     return true
   }
 
@@ -320,12 +313,10 @@ export class OutputFiles {
     const byName = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : 1)
     const listed = [...sources].filter(([, list]) => list.size > 0).sort(byName).map(([source, list]) => [source, Object.fromEntries([...list].sort(byName))])
     try {
-      const file = listFile(this.root, await realOrSelf(this.outDir))
-      await mkdir(dirname(file), { recursive: true })
-      // Where another process stored its list just now, neither list is right, and an empty one removes nothing.
-      const stored = (await readText(file)) === this.text ? listed : []
+      const file = listFile(this.root, this.realOutDir)
       const temporary = `${file}.${randomUUID()}.tmp`
-      await writeFile(temporary, `${JSON.stringify({ format: FORMAT, sources: Object.fromEntries(stored) })}\n`, 'utf8')
+      // Replaced as a whole, so that no other build reads half of it.
+      await writeFile(temporary, `${JSON.stringify({ format: FORMAT, sources: Object.fromEntries(listed) })}\n`, 'utf8')
       await rename(temporary, file)
       return undefined
     } catch (error) {

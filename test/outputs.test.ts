@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { chmod, link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { buildSite } from '../src/build.js'
@@ -405,11 +405,11 @@ describe('a build whose sources or output are not as expected', () => {
     expect(await build()).toEqual(['old/index.html'])
   })
 
-  it('keeps the pages of a linked folder that is named like a page', async () => {
-    const { root, build } = await site({ 'docs/group.crv/page.crv': '# P\n' }, { srcExclude: ['group.crv'] })
+  it.each([['group.crv', 'group.crv'], ['group', '**/page.crv']])('keeps the pages of the linked folder %s of which %s excludes a part', async (folder, glob) => {
+    const { root, build } = await site({ [`docs/${folder}/intro.crv`]: '# P\n' }, { srcExclude: [glob] })
     await build()
-    await rename(resolve(root, 'docs/group.crv'), resolve(root, 'group'))
-    await symlink(resolve(root, 'group'), resolve(root, 'docs/group.crv'))
+    await rename(resolve(root, `docs/${folder}`), resolve(root, 'moved'))
+    await symlink(resolve(root, 'moved'), resolve(root, `docs/${folder}`))
     expect(await build()).toEqual([])
   })
 
@@ -423,6 +423,40 @@ describe('a build whose sources or output are not as expected', () => {
     await build()
     await remove('docs/new.crv')
     expect(await build()).toEqual(['new/index.html'])
+  })
+
+  it('ignores a linked folder that is excluded as a whole', async () => {
+    const { root, build, remove } = await site(old, { srcExclude: ['drafts/**'] })
+    await mkdir(resolve(root, 'elsewhere'))
+    await symlink(resolve(root, 'elsewhere'), resolve(root, 'docs/drafts'))
+    await build()
+    await removeOld(remove)
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  })
+
+  it('waits for another process that updates the list and removes nothing then', async () => {
+    const { build, remove, list } = await site(old)
+    await build()
+    const file = await list()
+    await removeOld(remove)
+    const script = "const fs = require('fs'); setTimeout(() => { fs.appendFileSync(process.argv[1], ' '); fs.unlinkSync(process.argv[1] + '.lock') }, 2000)"
+    await writeFile(`${file}.lock`, String(process.pid))
+    const other = spawn(process.execPath, ['-e', script, file])
+    const ended = new Promise((done) => other.on('close', done))
+    expect(await build()).toEqual([])
+    await ended
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  }, 30_000)
+
+  it('takes over the lock of a process that is gone', async () => {
+    const { build, remove, list } = await site(old)
+    await build()
+    const lock = `${await list()}.lock`
+    await removeOld(remove)
+    await writeFile(lock, String(spawnSync(process.execPath, ['-e', '']).pid))
+    const before = new Date(Date.now() - 120_000)
+    await utimes(lock, before, before)
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
   })
 
   it('removes nothing when the configured publicDir does not exist', async () => {

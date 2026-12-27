@@ -214,17 +214,19 @@ async function copyEngineWithDependencies(engineDir: string, outputs: OutputFile
  * The pages below `srcDir` with their time of change. Undefined where a linked folder hides pages,
  * since page discovery does not follow it.
  */
-async function pageState(srcDir: string, isExcluded: (relPath: string) => boolean, folder = ''): Promise<string[] | undefined> {
+async function pageState(srcDir: string, srcExclude: string[], folder = ''): Promise<string[] | undefined> {
+  const isExcluded = excludeMatcher(srcExclude)
+  const isFolderExcluded = excludeMatcher(srcExclude.filter((glob) => glob.endsWith('**')))
   const files: string[] = []
   for (const entry of await readdir(resolve(srcDir, folder), { withFileTypes: true })) {
     const relPath = folder + entry.name
     const path = resolve(srcDir, relPath)
     if (entry.isDirectory()) {
       if (entry.name.startsWith('.')) continue
-      const below = await pageState(srcDir, isExcluded, `${relPath}/`)
+      const below = await pageState(srcDir, srcExclude, `${relPath}/`)
       if (below === undefined) return undefined
       files.push(...below)
-    } else if (entry.isSymbolicLink() && !isExcluded(`${relPath}/page.crv`) && !(await stat(path)).isFile()) {
+    } else if (entry.isSymbolicLink() && !isFolderExcluded(`${relPath}/`) && !(await stat(path)).isFile()) {
       return undefined
     } else if (entry.name.endsWith('.crv') && !isExcluded(relPath)) {
       files.push(`${relPath}:${(await stat(path, { bigint: true })).ctimeNs}`)
@@ -884,7 +886,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
   // Undefined where the sources are in doubt, which a removal must not rest on.
   const listSources = async (): Promise<string | undefined> => {
     if ((await directoryExists(publicDir)) !== hasPublicDir || (!hasPublicDir && opts.config.publicDir !== undefined)) return undefined
-    const pages = await pageState(srcDir, excludeMatcher(config.srcExclude))
+    const pages = await pageState(srcDir, config.srcExclude)
     const publicFiles = hasPublicDir ? await publicState(publicDir) : []
     return pages && publicFiles && JSON.stringify([pages, publicFiles])
   }
