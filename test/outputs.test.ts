@@ -417,6 +417,44 @@ describe('builds of two source folders into one output folder', () => {
     expect(await build(other)).toEqual(['b.txt'])
   })
 
+  it('keeps the entries of both builds when they run at the same time', async () => {
+    const { build, remove, lists } = await site(two)
+    await Promise.all([build(), build(v1)])
+    expect((await readdir(lists)).filter((name) => name.endsWith('.tmp'))).toEqual([])
+    await remove('docs/a.crv')
+    await remove('v1/c.crv')
+    expect([await build(), await build(v1)]).toEqual([['a/index.html'], ['c/index.html']])
+  })
+
+  it('keeps a file that a link of the other source folder leads to', async () => {
+    const { build, remove, out } = await site({ ...two, 'public/alias.txt': 'x', 'other/target.txt': 'x' })
+    const other = { ...v1, publicDir: 'other' }
+    await mkdir(out('.'), { recursive: true })
+    await writeFile(out('target.txt'), 'x')
+    await symlink('target.txt', out('alias.txt'))
+    await build()
+    await build(other)
+    await remove('public/alias.txt')
+    await build()
+    await remove('other/target.txt')
+    expect(await build(other)).toEqual([])
+    expect(await readFile(out('alias.txt'), 'utf8')).toBe('x')
+  })
+
+  it('claims a file for neither build when something else changed it', async () => {
+    const { build, remove, out } = await site({ ...two, 'public/n.txt': 'y', 'other/n.txt': 'x' })
+    const other = { ...v1, publicDir: 'other' }
+    await build(other)
+    const restore: SiteExtension = {
+      name: 'restore',
+      setup: (bus) => bus.on('buildCompleted', async () => writeFile(out('n.txt'), 'x')),
+    }
+    await build({ extensions: [restore] })
+    await remove('other/n.txt')
+    expect(await build(other)).toEqual([])
+    expect(existsSync(out('n.txt'))).toBe(true)
+  })
+
   it.each(['false', '[]', 'null'])('removes nothing when the list of another source folder is %s', async (damaged) => {
     const { build, remove, list } = await site(old)
     await build()

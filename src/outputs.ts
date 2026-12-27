@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, lstatSync, statSync } from 'node:fs'
 import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
@@ -12,8 +12,12 @@ type Files = Map<string, string>
 /** Stands for the hash of a symbolic link, which is never removed but can lead to an old file. */
 const LINK = 'link'
 
-async function isLink(path: string): Promise<boolean> {
-  return (await lstat(path).catch(() => undefined))?.isSymbolicLink() ?? false
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch {
+    return false
+  }
 }
 
 async function contentHash(path: string): Promise<string | undefined> {
@@ -58,6 +62,20 @@ async function readList(file: string, outDir: string): Promise<Map<string, Files
     return sources
   } catch {
     return new Map()
+  }
+}
+
+/** The last update of each list, so that builds in one process take turns. */
+const updates = new Map<string, Promise<unknown>>()
+
+async function inTurn<T>(list: string, update: () => Promise<T>): Promise<T> {
+  const turn = (updates.get(list) ?? Promise.resolve()).then(update)
+  const done = turn.catch(() => undefined)
+  updates.set(list, done)
+  try {
+    return await turn
+  } finally {
+    if (updates.get(list) === done) updates.delete(list)
   }
 }
 
@@ -166,8 +184,12 @@ export class OutputFiles {
 
   /** Removes what earlier builds wrote and this one did not, then stores the new list. Call it once, after a successful build. */
   async finish(): Promise<{ removed: string[]; error?: Error }> {
+    if (this.state === 'off') return { removed: [] }
+    return inTurn(listFile(this.root, this.realOutDir), () => this.removeStale())
+  }
+
+  private async removeStale(): Promise<{ removed: string[]; error?: Error }> {
     const removed: string[] = []
-    if (this.state === 'off') return { removed }
     const files = await this.writtenHashes()
     await this.refreshOthers()
     if (this.state === 'moved') {
@@ -178,13 +200,13 @@ export class OutputFiles {
     const shared = new Set(listed.map(([below]) => below))
     const sharedFiles = new Set(listed.filter(([, hash]) => hash !== LINK).map(([below]) => identity(resolve(this.outDir, below))))
     sharedFiles.delete(undefined)
-    const stale = [...this.previous].filter(([below]) => !this.written.has(below) && !shared.has(below) && !sharedFiles.has(identity(resolve(this.outDir, below))))
+    const stale = [...this.previous].filter(([below]) => !this.written.has(below) && !shared.has(below) && (isLink(resolve(this.outDir, below)) || !sharedFiles.has(identity(resolve(this.outDir, below)))))
     // A path in use can lead to an old file: a link, or another spelling where the file system ignores case.
     const inUse = new Set<string | undefined>()
     if (stale.length > 0) for (const below of [...this.written.keys(), ...shared]) inUse.add(identity(resolve(this.outDir, below)))
     for (const [below] of stale) {
       const path = resolve(this.outDir, below)
-      if (!(await isLink(path))) continue
+      if (!isLink(path)) continue
       inUse.add(identity(path))
       files.set(below, LINK)
     }
@@ -210,7 +232,7 @@ export class OutputFiles {
   /** After a failed build, lists what it wrote beside the older files, so that a later build can remove either. */
   async fail(): Promise<void> {
     if (this.state === 'off' || this.written.size === 0) return
-    await this.store(new Map([...this.previous, ...(await this.writtenHashes())]))
+    await inTurn(listFile(this.root, this.realOutDir), async () => this.store(new Map([...this.previous, ...(await this.writtenHashes())])))
   }
 
   /** Reads again what other source folders list, since one of them may have been built in the meantime. */
@@ -225,7 +247,7 @@ export class OutputFiles {
     const files = new Map<string, string>()
     for (const [below, before] of this.written) {
       const path = resolve(this.outDir, below)
-      const hash = (await isLink(path)) ? LINK : await contentHash(path)
+      const hash = isLink(path) ? LINK : await contentHash(path)
       // A file that something else changed after the build wrote it is no longer the build's own.
       if (hash !== undefined && before !== undefined && stamp(path) === before) files.set(below, hash)
     }
@@ -234,14 +256,15 @@ export class OutputFiles {
 
   private async store(files: Map<string, string>): Promise<Error | undefined> {
     await this.refreshOthers()
-    const own = new Map<string | undefined, string>()
-    for (const [below, hash] of files) if (this.written.has(below) && hash !== LINK) own.set(identity(resolve(this.outDir, below)), hash)
+    // Without a hash, something else changed the file after this build wrote it.
+    const own = new Map<string | undefined, string | undefined>()
+    for (const below of this.written.keys()) if (files.get(below) !== LINK) own.set(identity(resolve(this.outDir, below)), files.get(below))
     own.delete(undefined)
     for (const other of this.others.values()) {
       for (const [below, hash] of other) {
-        const now = files.get(below) ?? (hash === LINK ? undefined : own.get(identity(resolve(this.outDir, below))))
-        // Another content belongs to this build now.
-        if (now !== undefined && now !== hash) other.delete(below)
+        const id = identity(resolve(this.outDir, below))
+        // Another content no longer belongs to the other build.
+        if (this.written.has(below) ? files.get(below) !== hash : hash !== LINK && own.has(id) && own.get(id) !== hash) other.delete(below)
       }
     }
     const sources = new Map([...this.others, [this.source, files]])
@@ -250,7 +273,7 @@ export class OutputFiles {
     try {
       const file = listFile(this.root, await realOrSelf(this.outDir))
       await mkdir(dirname(file), { recursive: true })
-      const temporary = `${file}.${process.pid}.tmp`
+      const temporary = `${file}.${randomUUID()}.tmp`
       await writeFile(temporary, `${JSON.stringify({ format: FORMAT, sources: Object.fromEntries(listed) })}\n`, 'utf8')
       await rename(temporary, file)
       return undefined
