@@ -16,12 +16,12 @@ export function outPathForRoute(route: string, cleanUrls: boolean): string {
   return cleanUrls ? `${trimmed}/index.html` : `${trimmed}.html`
 }
 
-/** Percent-decodes a URL path; one with a malformed escape is taken as written. */
-export function decodePath(path: string): string {
+/** Percent-decodes a URL path; undefined for a malformed escape, which a server rejects. */
+export function decodePath(path: string): string | undefined {
   try {
     return decodeURIComponent(path)
   } catch {
-    return path
+    return undefined
   }
 }
 

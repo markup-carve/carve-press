@@ -69,9 +69,9 @@ describe('validateLinks', () => {
   })
 
   it('accepts public files and nothing beside them', () => {
-    const site = { files: ['logo.svg', 'files/a b.pdf', 'demo/index.html'] }
-    for (const href of ['/logo.svg', '/files/a%20b.pdf#page=2', '/demo/', '/demo']) expect(check(href, [], '/', site)).not.toThrow()
-    for (const href of ['/logo.png', '/files/', '/files']) expect(check(href, [], '/', site)).toThrow(/dead internal link/)
+    const site = { files: ['logo.svg', 'files/a b.pdf', 'demo/index.html', '100%.pdf'] }
+    for (const href of ['/logo.svg', '/files/a%20b.pdf#page=2', '/demo/', '/demo', '/100%25.pdf']) expect(check(href, [], '/', site)).not.toThrow()
+    for (const href of ['/logo.png', '/files/', '/files', '/100%.pdf']) expect(check(href, [], '/', site)).toThrow(/dead internal link/)
   })
 
   it('accepts routes and .html files when clean URLs are off', () => {
