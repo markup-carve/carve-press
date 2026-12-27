@@ -36,7 +36,7 @@ import { importConfig } from './config-loader.js'
 import { BuildEventBus } from './events.js'
 import type { RedirectEntry } from './events.js'
 import { BuildError, SourceError } from './errors.js'
-import { renderCacheBlocker, type RenderCache, type RenderStats } from './render-cache.js'
+import { renderCacheBlocker, sha256, type RenderCache, type RenderStats } from './render-cache.js'
 
 const require = createRequire(import.meta.url)
 const execFileAsync = promisify(execFile)
@@ -847,6 +847,7 @@ export async function buildSite(opts: {
     routes,
     redirects: redirectPayload.redirects,
   })
+  const htmlRoutes = config.cleanUrls ? undefined : { routes, digest: sha256([...routes].sort().join('\n')) }
   const rendered: RenderedPage[] = []
   const metas = new Map<string, PageMeta>()
   for (const page of pages) {
@@ -859,6 +860,7 @@ export async function buildSite(opts: {
       outlineLevels: renderOutlineLevels(outline),
       includeRoots: [srcDir, opts.root],
       base: config.base,
+      htmlRoutes,
       ...(config.carve.profile === undefined ? {} : { profile: config.carve.profile }),
     }
     const result =
@@ -877,6 +879,7 @@ export async function buildSite(opts: {
     outlineLevels: renderOutlineLevels(notFoundOutline),
     includeRoots: [srcDir, opts.root],
     base: config.base,
+    htmlRoutes,
     ...(config.carve.profile === undefined ? {} : { profile: config.carve.profile }),
   })
 
@@ -913,7 +916,7 @@ export async function buildSite(opts: {
   for (const prefix of Object.keys(expandedConfig.locales)) {
     validateNav(activeLocale(expandedConfig, prefix).themeConfig, routes)
   }
-  validateCrossrefs(pages, opts.root, config.carve.lint)
+  validateCrossrefs(notFoundPage === undefined ? pages : [...pages, notFoundPage], opts.root, config.carve.lint)
   const published = { cleanUrls: config.cleanUrls, files: publicFiles }
   validateLinks(rendered, routes, config.ignoreDeadLinks, config.base, published)
   validateLinks([notFoundRendered], routes, config.ignoreDeadLinks, config.base, published)

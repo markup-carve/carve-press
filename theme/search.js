@@ -32,7 +32,7 @@ function initSearch(root, input, panel, resultsList, status) {
   const siteRoot = siteRootFromIndex(indexUrl)
 
   function linkFor(record) {
-    const route = String(record.route || '/').replace(/^\/+/, '')
+    const route = String(record.url || record.route || '/').replace(/^\/+/, '')
     const slug = String(record.slug || '')
     const path = route === '' ? siteRoot : `${siteRoot}${route}`
     // A page-level record has no heading to jump to, so it links the page.

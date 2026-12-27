@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import type { CarvePressConfig, SiteExtension } from '../config.js'
 import type { Page } from '../content/discover.js'
-import { outPathForRoute, routeKey } from '../content/route.js'
+import { outPathForRoute, publicPath, routeKey } from '../content/route.js'
 import { BuildError, SourceError } from '../errors.js'
 import type { RedirectEntry } from '../events.js'
 import { escapeAttr, escapeText, withBase } from '../layout/shell.js'
@@ -16,7 +16,7 @@ function normalizeSource(route: string): string {
 }
 
 function html(source: string, target: string, config: CarvePressConfig): string {
-  const href = isAbsoluteUrl(target) ? target : withBase(config.base, target)
+  const href = withBase(config.base, target)
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -142,6 +142,7 @@ export function redirects(entries: Record<string, string>): SiteExtension {
   let config: CarvePressConfig | undefined
   let collected: RedirectEntry[] = []
   let hostLines: string[] = []
+  let stubs: { source: string; target: string }[] = []
   const configured = configEntries(entries)
   return {
     name: 'redirects',
@@ -153,11 +154,21 @@ export function redirects(entries: Record<string, string>): SiteExtension {
         'redirectsCollected',
         (payload) => {
           const declared = [...configured, ...pageEntries(payload.pages)]
+          const routes = new Map(payload.pages.map((page) => [routeKey(page.route), page.route]))
+          const cleanUrls = config?.cleanUrls ?? true
+          const published = (target: string): string => {
+            const route = cleanUrls ? undefined : routes.get(routeKey(target))
+            return route === undefined ? target : publicPath(route, cleanUrls)
+          }
           collected = expandWildcards(declared, payload.pages)
           validateRedirects(collected, payload.pages)
           // The host file keeps the pattern rather than the expansion: a host
           // that understands a splat should get one line, not five hundred.
-          hostLines = declared.map((entry) => `${entry.source} ${entry.target} 301`)
+          hostLines = declared
+            .map(({ source, target }) => ({ source, target: published(target) }))
+            .filter(({ source, target }) => source !== target)
+            .map(({ source, target }) => `${source} ${target} 301`)
+          stubs = collected.map(({ source, target }) => ({ source, target: published(target) }))
           payload.redirects.push(...collected)
         },
         'redirects',
@@ -167,7 +178,7 @@ export function redirects(entries: Record<string, string>): SiteExtension {
         async ({ outDir }) => {
           if (config === undefined) return
           if (collected.length === 0) return
-          for (const { source, target } of collected) {
+          for (const { source, target } of stubs) {
             const outPath = resolve(outDir, outPathForRoute(source, config.cleanUrls))
             await mkdir(dirname(outPath), { recursive: true })
             await writeFile(outPath, html(source, target, config), 'utf8')

@@ -163,14 +163,15 @@ export function renderCacheBlocker(config: CarvePressConfig, bus: BuildEventBus)
   return undefined
 }
 
-/** The page as rendered, after any `contentDiscovered` hook changed it. */
-export function pageSourceHash(page: Page): string {
+/** The page as rendered, after any `contentDiscovered` hook changed it, and the routes its links depend on. */
+export function pageSourceHash(page: Page, ctx: RenderContext): string {
   return sha256(
     stableJson({
       raw: page.rawSource,
       frontmatter: page.frontmatter,
       source: page.source,
       bodyStartLine: page.bodyStartLine,
+      htmlRoutes: ctx.htmlRoutes?.digest,
     }),
   )
 }
@@ -254,9 +255,9 @@ export class PersistentRenderCache implements RenderCache {
     return new PersistentRenderCache(opts.file, opts.root, opts.global, previous)
   }
 
-  render(page: Page, _ctx: RenderContext, render: () => RenderedPage): RenderedPage {
+  render(page: Page, ctx: RenderContext, render: () => RenderedPage): RenderedPage {
     const key = relative(this.root, page.srcPath)
-    const sourceHash = pageSourceHash(page)
+    const sourceHash = pageSourceHash(page, ctx)
     const entry = Object.hasOwn(this.previous, key) ? this.previous[key] : undefined
     if (
       entry !== undefined &&
