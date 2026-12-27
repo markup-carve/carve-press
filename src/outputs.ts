@@ -6,6 +6,13 @@ import { sha256 } from './render-cache.js'
 
 const FORMAT = 1
 
+/** Stands for the hash of a symbolic link, which is never removed but can lead to an old file. */
+const LINK = 'link'
+
+async function isLink(path: string): Promise<boolean> {
+  return (await lstat(path).catch(() => undefined))?.isSymbolicLink() ?? false
+}
+
 async function contentHash(path: string): Promise<string | undefined> {
   try {
     const hash = createHash('sha256')
@@ -38,7 +45,7 @@ async function readList(file: string, outDir: string): Promise<Map<string, strin
     const stored = JSON.parse(await readFile(file, 'utf8')) as { format?: unknown; files?: unknown } | null
     if (stored?.format !== FORMAT || typeof stored.files !== 'object' || stored.files === null) return new Map()
     const files = Object.entries(stored.files)
-    const valid = files.every(([path, hash]) => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash) && pathBelow(outDir, resolve(outDir, path)) === path)
+    const valid = files.every(([path, hash]) => typeof hash === 'string' && (hash === LINK || /^[0-9a-f]{64}$/.test(hash)) && pathBelow(outDir, resolve(outDir, path)) === path)
     return valid ? new Map(files as [string, string][]) : new Map()
   } catch {
     return new Map()
@@ -151,11 +158,11 @@ export class OutputFiles {
     // A path in use can lead to an old file: a link, or another spelling where the file system ignores case.
     const inUse = new Set<string | undefined>()
     if (stale.length > 0) for (const below of this.written.keys()) inUse.add(identity(resolve(this.outDir, below)))
-    for (const [below, hash] of stale) {
+    for (const [below] of stale) {
       const path = resolve(this.outDir, below)
-      if (!(await lstat(path).catch(() => undefined))?.isSymbolicLink()) continue
+      if (!(await isLink(path))) continue
       inUse.add(identity(path))
-      files.set(below, hash)
+      files.set(below, LINK)
     }
     for (const [below, hash] of stale) {
       const path = resolve(this.outDir, below)
@@ -186,7 +193,7 @@ export class OutputFiles {
     const files = new Map<string, string>()
     for (const [below, before] of this.written) {
       const path = resolve(this.outDir, below)
-      const hash = await contentHash(path)
+      const hash = (await isLink(path)) ? LINK : await contentHash(path)
       // A file that something else changed after the build wrote it is no longer the build's own.
       if (hash !== undefined && before !== undefined && stamp(path) === before) files.set(below, hash)
     }

@@ -261,6 +261,25 @@ describe('files of earlier builds', () => {
     expect(await build()).toEqual(['old.svg'])
   })
 
+  it('does not claim a file that replaced a link', async () => {
+    const { build, remove, out } = await site(old)
+    const link: SiteExtension = {
+      name: 'link',
+      setup: (bus) =>
+        bus.on('buildCompleted', async ({ outDir, outputs }) => {
+          await symlink('old.svg', resolve(outDir, 'alias.svg'))
+          outputs?.add(resolve(outDir, 'alias.svg'))
+        }),
+    }
+    await build({ extensions: [link] })
+    await build()
+    await rm(out('alias.svg'))
+    await writeFile(out('alias.svg'), '<svg/>')
+    await removeOld(remove)
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+    expect(existsSync(out('alias.svg'))).toBe(true)
+  })
+
   it('leaves it to a buildStarted handler to create the output folder', async () => {
     const { root, build, remove } = await site(old)
     await mkdir(resolve(root, 'real'))
