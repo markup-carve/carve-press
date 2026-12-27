@@ -196,7 +196,7 @@ function highlighterCacheKey(opts: ShikiOptions): string {
 }
 
 /**
- * Per line, in wall-clock time. Shiki's own 500 ms can pass on a busy machine, and the rest of the
+ * Per pass over a line, of which Shiki makes several, in wall-clock time. Shiki's own 500 ms can pass on a busy machine, and the rest of the
  * line then loses its colors. A limit has to stay, so that no grammar can hold up a build forever.
  */
 const LINE_TIME_LIMIT_MS = 10_000
@@ -210,15 +210,17 @@ export function takeCutShort(): string[] {
   return langs
 }
 
-/** Shiki drops the grammar's word that it stopped early, so it is read from the grammar itself. */
+/** Shiki drops the grammar's word that it stopped early and sets no limit where it reads scopes, so both happen at the grammar itself. */
 function reportCutShort(highlighter: Highlighter): Highlighter {
   for (const grammar of new Set(highlighter.getLoadedLanguages().map((lang) => highlighter.getLanguage(lang)))) {
-    const tokenize = grammar.tokenizeLine2.bind(grammar)
-    grammar.tokenizeLine2 = (...args) => {
-      const result = tokenize(...args)
+    const report = <T extends { stoppedEarly: boolean }>(result: T): T => {
       if (result.stoppedEarly) cutShort.add(grammar.name)
       return result
     }
+    const tokenize = grammar.tokenizeLine2.bind(grammar)
+    grammar.tokenizeLine2 = (...args) => report(tokenize(...args))
+    const readScopes = grammar.tokenizeLine.bind(grammar)
+    grammar.tokenizeLine = (line, state, limit = LINE_TIME_LIMIT_MS) => report(readScopes(line, state, limit))
   }
   return highlighter
 }

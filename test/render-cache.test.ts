@@ -73,10 +73,10 @@ describe('PersistentRenderCache', () => {
     expect(await page(root, 'other/index.html')).toBe(colored)
   })
 
-  it('names a page whose code reached the time limit and does not keep its render', async () => {
+  it.each(['c', '[!code ++]'])('names a page whose code with the comment %s reached the time limit and does not keep its render', async (comment) => {
     const root = await site()
     await build(root)
-    await writeFile(resolve(root, 'docs/other.crv'), '# Other\n\n```js\nconst a = "b" // c\n```\n')
+    await writeFile(resolve(root, 'docs/other.crv'), `# Other\n\n\`\`\`js\nconst a = "b" // ${comment}\n\`\`\`\n`)
     const slow = await buildSlowly(root, 20_000)
     expect(slow.stats).toEqual({ rendered: 1, reused: 2 })
     expect(slow.warnings).toEqual([expect.stringMatching(/^carve-press: other\.crv: .* javascript code took too long/)])

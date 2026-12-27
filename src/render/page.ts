@@ -339,7 +339,7 @@ export function renderPage(page: Page, ctx: RenderContext): RenderedPage {
   const { value, paths } = trackImageReads(() => renderUntracked(page, ctx))
   const cutShort = takeCutShort()
   if (cutShort.length > 0) {
-    console.warn(`carve-press: ${page.relPath}: highlighting a line of ${cutShort.join(', ')} code took too long, so some of its colors are missing`)
+    console.warn(`carve-press: ${page.relPath}: highlighting a line of ${cutShort.join(', ')} code took too long, so some of its colors may be missing`)
   }
   return {
     ...value,
