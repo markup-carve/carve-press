@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, lstatSync, statSync } from 'node:fs'
-import { lstat, mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { sha256 } from './render-cache.js'
 
@@ -49,7 +49,8 @@ async function readList(file: string, outDir: string): Promise<Map<string, Files
     const stored = JSON.parse(await readFile(file, 'utf8')) as { format?: unknown; sources?: unknown } | null
     if (stored?.format !== FORMAT || typeof stored.sources !== 'object' || stored.sources === null) return sources
     for (const [source, listed] of Object.entries(stored.sources)) {
-      const files = Object.entries(listed as Record<string, unknown>)
+      if (typeof listed !== 'object' || listed === null || Array.isArray(listed)) return new Map()
+      const files = Object.entries(listed)
       const valid = files.every(([path, hash]) => typeof hash === 'string' && (hash === LINK || /^[0-9a-f]{64}$/.test(hash)) && pathBelow(outDir, resolve(outDir, path)) === path)
       if (!valid) return new Map()
       sources.set(source, new Map(files as [string, string][]))
@@ -168,12 +169,16 @@ export class OutputFiles {
     const removed: string[] = []
     if (this.state === 'off') return { removed }
     const files = await this.writtenHashes()
+    await this.refreshOthers()
     if (this.state === 'moved') {
       for (const [below, hash] of this.previous) if (!this.written.has(below)) files.set(below, hash)
     }
     // What another source folder lists as well, such as a shared style sheet, is left to its builds.
-    const shared = new Set([...this.others.values()].flatMap((other) => [...other.keys()]))
-    const stale = [...this.previous].filter(([below]) => !this.written.has(below) && !shared.has(below))
+    const listed = [...this.others.values()].flatMap((other) => [...other])
+    const shared = new Set(listed.map(([below]) => below))
+    const sharedFiles = new Set(listed.filter(([, hash]) => hash !== LINK).map(([below]) => identity(resolve(this.outDir, below))))
+    sharedFiles.delete(undefined)
+    const stale = [...this.previous].filter(([below]) => !this.written.has(below) && !shared.has(below) && !sharedFiles.has(identity(resolve(this.outDir, below))))
     // A path in use can lead to an old file: a link, or another spelling where the file system ignores case.
     const inUse = new Set<string | undefined>()
     if (stale.length > 0) for (const below of [...this.written.keys(), ...shared]) inUse.add(identity(resolve(this.outDir, below)))
@@ -208,6 +213,14 @@ export class OutputFiles {
     await this.store(new Map([...this.previous, ...(await this.writtenHashes())]))
   }
 
+  /** Reads again what other source folders list, since one of them may have been built in the meantime. */
+  private async refreshOthers(): Promise<void> {
+    const listed = await readList(listFile(this.root, this.realOutDir), this.outDir)
+    if (listed.size === 0) return
+    listed.delete(this.source)
+    this.others = listed
+  }
+
   private async writtenHashes(): Promise<Map<string, string>> {
     const files = new Map<string, string>()
     for (const [below, before] of this.written) {
@@ -220,17 +233,26 @@ export class OutputFiles {
   }
 
   private async store(files: Map<string, string>): Promise<Error | undefined> {
-    const sources = new Map([...this.others, [this.source, files]])
+    await this.refreshOthers()
+    const own = new Map<string | undefined, string>()
+    for (const [below, hash] of files) if (this.written.has(below) && hash !== LINK) own.set(identity(resolve(this.outDir, below)), hash)
+    own.delete(undefined)
     for (const other of this.others.values()) {
-      // Another content belongs to this build now.
-      for (const below of this.written.keys()) if (other.get(below) !== files.get(below)) other.delete(below)
+      for (const [below, hash] of other) {
+        const now = files.get(below) ?? (hash === LINK ? undefined : own.get(identity(resolve(this.outDir, below))))
+        // Another content belongs to this build now.
+        if (now !== undefined && now !== hash) other.delete(below)
+      }
     }
+    const sources = new Map([...this.others, [this.source, files]])
     const byName = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : 1)
     const listed = [...sources].filter(([, list]) => list.size > 0).sort(byName).map(([source, list]) => [source, Object.fromEntries([...list].sort(byName))])
     try {
       const file = listFile(this.root, await realOrSelf(this.outDir))
       await mkdir(dirname(file), { recursive: true })
-      await writeFile(file, `${JSON.stringify({ format: FORMAT, sources: Object.fromEntries(listed) })}\n`, 'utf8')
+      const temporary = `${file}.${process.pid}.tmp`
+      await writeFile(temporary, `${JSON.stringify({ format: FORMAT, sources: Object.fromEntries(listed) })}\n`, 'utf8')
+      await rename(temporary, file)
       return undefined
     } catch (error) {
       return error instanceof Error ? error : new Error(String(error))

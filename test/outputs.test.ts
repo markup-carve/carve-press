@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { buildSite } from '../src/build.js'
@@ -389,6 +389,41 @@ describe('builds of two source folders into one output folder', () => {
     expect(await build({ ...v1, ...theme })).toEqual([])
     expect(await readFile(out('a/index.html'), 'utf8')).toContain(sheet)
     expect(await build(theme)).toEqual([sheet])
+  })
+
+  it('knows what the other source folder wrote while this build ran', async () => {
+    const { build, write, out } = await site({ ...two, 'theme.css': 'a{}' })
+    const theme = { theme: { css: 'theme.css' } }
+    const during: SiteExtension = {
+      name: 'during',
+      setup: (bus) => bus.on('buildStarted', async () => void (await build({ ...v1, ...theme }))),
+    }
+    await build({ ...theme, extensions: [during] })
+    await write('theme.css', 'b{}')
+    expect(await build(theme)).toEqual([])
+    expect(await build({ ...v1, ...theme })).toHaveLength(1)
+    expect(existsSync(out('c/index.html'))).toBe(true)
+  })
+
+  it.each([['the same', 'x'], ['another', 'y']])('removes a file with two names and %s content after its last writer, as where case is ignored', async (_, content) => {
+    const { build, remove, out } = await site({ ...two, 'public/a.txt': 'x', 'other/b.txt': content })
+    const other = { ...v1, publicDir: 'other' }
+    await build()
+    await link(out('a.txt'), out('b.txt'))
+    await build(other)
+    await remove('public/a.txt')
+    expect(await build()).toEqual([])
+    await remove('other/b.txt')
+    expect(await build(other)).toEqual(['b.txt'])
+  })
+
+  it.each(['false', '[]', 'null'])('removes nothing when the list of another source folder is %s', async (damaged) => {
+    const { build, remove, list } = await site(old)
+    await build()
+    const file = await list()
+    await writeFile(file, (await readFile(file, 'utf8')).replace('"sources":{', `"sources":{"v1":${damaged},`))
+    await removeOld(remove)
+    expect(await build()).toEqual([])
   })
 
   it('renews the robots.txt that the other build wrote', async () => {
