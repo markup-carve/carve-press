@@ -20,7 +20,7 @@ Nothing is removed when:
 - `outDir` contains the project folder, `srcDir` or `publicDir`
 - the build fails or finds no page
 - a source file or the list changes while it runs; the next build then removes what is left over
-- `srcDir` holds a linked folder or `publicDir` a link, which the build does not read
+- `srcDir` holds a linked folder or a broken link, or `publicDir` any link, which the build does not read; `build` then names the link
 - the config names a `publicDir` that does not exist
 
 A build fails where a folder of the output stands in the place of a new file, or the reverse; delete that one first. Empty folders stay.

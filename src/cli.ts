@@ -105,6 +105,9 @@ async function commandBuild(root: string, argv: string[]): Promise<void> {
   if (result.outputListError !== undefined) {
     console.warn(`carve-press: could not store the list of written files: ${result.outputListError.message}`)
   }
+  if (result.unreadLink !== undefined) {
+    console.warn(`carve-press: files of earlier builds are not removed: ${result.unreadLink} is a link that the build does not read`)
+  }
   for (const file of result.removed) console.log(`carve-press: removed ${file}, which an earlier build wrote`)
   const work =
     renderCache === undefined || result.renderCacheBlocked !== undefined

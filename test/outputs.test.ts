@@ -425,6 +425,28 @@ describe('a build whose sources or output are not as expected', () => {
     expect(await build()).toEqual(['new/index.html'])
   })
 
+  it.each([
+    ['public/logo.svg', 'docs/index.crv'],
+    ['docs/shared', 'public'],
+    ['docs/broken', 'nowhere'],
+  ])('names the link %s that turns the removal off', async (name, target) => {
+    const { root, remove, out } = await site({ ...old, 'public/keep.svg': '<svg/>' })
+    const config: UserConfig = { title: 'Site', routeManifest: false, themeConfig: { sidebar: {} } }
+    await writeFile(resolve(root, 'carve-press.config.mjs'), `export default ${JSON.stringify(config)}\n`)
+    const cli = resolve(import.meta.dirname, '../dist/cli.js')
+    const run = () => spawnSync(process.execPath, [cli, 'build', '--root', root], { encoding: 'utf8' })
+    expect(run().stderr).toBe('')
+    await symlink(resolve(root, target), resolve(root, name))
+    await removeOld(remove)
+    const linked = run()
+    expect(linked.stderr).toBe(`carve-press: files of earlier builds are not removed: ${name} is a link that the build does not read\n`)
+    expect(linked.status).toBe(0)
+    expect(existsSync(out('old.svg'))).toBe(true)
+    expect(await buildSite({ root, config, removeStale: false })).not.toHaveProperty('unreadLink')
+    await rm(resolve(root, name))
+    expect(run().stdout).toContain('removed old.svg')
+  })
+
   it('ignores a linked folder that is excluded as a whole', async () => {
     const { root, build, remove } = await site(old, { srcExclude: ['drafts/**'] })
     await mkdir(resolve(root, 'elsewhere'))
