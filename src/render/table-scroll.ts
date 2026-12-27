@@ -23,6 +23,7 @@ function captionText(nodes: readonly Node[], out: string[] = []): string[] {
     if (node.type === 'delete' || node.type === 'comment') continue
     const value = (node as { value?: unknown }).value
     if (typeof value === 'string' && (node.type === 'text' || node.type === 'code' || node.type === 'math')) out.push(value)
+    else if (node.type === 'smart_punctuation') out.push(node.glyph)
     else if (node.type === 'soft_break' || node.type === 'hard_break') out.push(' ')
     else if (node.type === 'image') out.push((node as { alt?: string }).alt ?? '')
     const children = (node as { children?: Node[] }).children

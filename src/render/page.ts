@@ -58,6 +58,7 @@ interface AnyNode {
   type: string
   level?: number
   value?: string
+  glyph?: string
   href?: string
   src?: string
   generatedId?: string
@@ -83,7 +84,25 @@ function searchText(node: AnyNode, out: string[]): void {
     out.push(node.value ?? '')
     return
   }
-  for (const child of node.children ?? []) searchText(child, out)
+  if (node.type === 'smart_punctuation') {
+    out.push(node.glyph ?? '')
+    return
+  }
+  if (node.type === 'soft_break' || node.type === 'hard_break') {
+    out.push(' ')
+    return
+  }
+  const first = out.length
+  let previous: AnyNode | undefined
+  for (const child of node.children ?? []) {
+    const at = out.length
+    searchText(child, out)
+    // The index joins the parts with spaces, which would split a word at its apostrophe.
+    if (at > first && out.length > at && (previous?.type === 'smart_punctuation' || child.type === 'smart_punctuation')) {
+      out.splice(at - 1, 2, `${out[at - 1]}${out[at]}`)
+    }
+    previous = child
+  }
 }
 
 function firstH1(ast: Document): string | undefined {

@@ -31,6 +31,10 @@ describe('tableScrollExtension', () => {
     expect(html).toContain('<caption><span id="cap-id">Cap</span></caption>')
   })
 
+  it('names a region with the punctuation of its caption', () => {
+    expect(render('| a | b |\n^ What\'s new...\n')).toContain('aria-label="What’s new…"')
+  })
+
   it('keeps the panel figure of a table in a figure group', () => {
     const html = render('::: figure {#f}\n| x |\n\n{#t}\n| y |\n:::\n\n| z |\n')
     expect(html.match(/<figure class="carve-figure-panel">\s*<div class="table-scroll"/g)).toHaveLength(2)
