@@ -1,5 +1,10 @@
 name: CI
-on: [push, pull_request]
+on:
+  # A branch is tested by its pull request; a push run would do every job twice.
+  push:
+    branches: [main]
+    tags: ['**']
+  pull_request:
 # A new push to a pull request cancels its older run; other events get their own group and always finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -25,7 +30,7 @@ jobs:
       # install a git clone, a reachable GitHub, and any `insteadOf` rewrite the
       # machine happens to carry - and gives up the registry integrity hash.
       #
-      # Check the consumer's dependency specs on every push.
+      # Check the consumer's dependency specs in every run.
       - name: No dependency is installed over git
         run: node tools/no-git-dependencies.mjs
 
