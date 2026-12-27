@@ -31,6 +31,14 @@ describe('tableScrollExtension', () => {
     expect(html).toContain('<caption><span id="cap-id">Cap</span></caption>')
   })
 
+  it('keeps the panel figure of a table in a figure group', () => {
+    const html = render('::: figure {#f}\n| x |\n\n{#t}\n| y |\n:::\n\n| z |\n')
+    expect(html.match(/<figure class="carve-figure-panel">\s*<div class="table-scroll"/g)).toHaveLength(2)
+    expect(html.match(/class="table-scroll"/g)).toHaveLength(3)
+    expect(html).toContain('<table id="t">')
+    expect(html.match(/<\/table>\s*<\/div>\s*<\/figure>/g)).toHaveLength(2)
+  })
+
   it('delegates table rendering to the core renderer', () => {
     const html = render('|={>} H | B | < |\n| a | b | c |\n')
     // The engine scopes header cells: a header cell in a body row is a row
