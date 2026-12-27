@@ -18,6 +18,7 @@ import { isPermalink, outlineFromAst, type OutlineEntry } from '../outline.js'
 import { SourceError } from '../errors.js'
 import { trackImageReads } from './images.js'
 import { mergeStack, takePendingError, type PressExtension } from './press-extension.js'
+import { takeCutShort } from './shiki.js'
 
 interface IncludeFile {
   path: string
@@ -45,6 +46,8 @@ export interface RenderedPage {
   includeFiles: IncludeFile[]
   /** Image files probed for dimensions; a change to one changes the HTML. */
   assetFiles?: string[]
+  /** Set where code lost colors to the time limit; a cache must not keep such a render. */
+  isCutShort?: boolean
 }
 
 export interface RenderContext {
@@ -332,8 +335,17 @@ function rejectLegacyInclude(page: Page): void {
 }
 
 export function renderPage(page: Page, ctx: RenderContext): RenderedPage {
+  takeCutShort()
   const { value, paths } = trackImageReads(() => renderUntracked(page, ctx))
-  return paths.length === 0 ? value : { ...value, assetFiles: paths }
+  const cutShort = takeCutShort()
+  if (cutShort.length > 0) {
+    console.warn(`carve-press: ${page.relPath}: highlighting a line of ${cutShort.join(', ')} code took too long, so some of its colors are missing`)
+  }
+  return {
+    ...value,
+    ...(paths.length === 0 ? {} : { assetFiles: paths }),
+    ...(cutShort.length === 0 ? {} : { isCutShort: true }),
+  }
 }
 
 function renderUntracked(page: Page, ctx: RenderContext): RenderedPage {

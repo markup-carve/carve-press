@@ -8,6 +8,8 @@ order: 4
 
 CarvePress wraps fenced code in a consistent code-block UI, highlights with Shiki, and adds a copy button.
 
+Highlighting stops after 10 seconds for one line. The rest of that line then has no colors, and the build prints a warning that names the page. The next build renders the page again.
+
 ## Highlighting
 
 ```ts "TypeScript"

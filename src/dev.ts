@@ -72,6 +72,10 @@ class DevRenderCache implements RenderCache {
 
     const rendered = render()
     this.stats.rendered += 1
+    if (rendered.isCutShort === true) {
+      this.entries.delete(key)
+      return rendered
+    }
     this.entries.set(key, {
       global: this.global,
       sourceHash,

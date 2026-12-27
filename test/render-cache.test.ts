@@ -3,7 +3,7 @@ import { access, mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildSite } from '../src/build.js'
 import { resolveConfig, type UserConfig } from '../src/config.js'
 import { globalFingerprint, PersistentRenderCache } from '../src/render-cache.js'
@@ -47,6 +47,43 @@ describe('PersistentRenderCache', () => {
     const second = await Promise.all(['index.html', 'about/index.html'].map((p) => page(root, p)))
     expect(second).toEqual(first)
     expect(first[0]).toContain('Part one.')
+  })
+
+  /** Lets every look at the clock during the build take `step` milliseconds. */
+  async function buildSlowly(root: string, step: number) {
+    let now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += step))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const result = await build(root)
+      return { stats: result.renderStats, warnings: warn.mock.calls.map(([text]) => String(text)) }
+    } finally {
+      clock.mockRestore()
+      warn.mockRestore()
+    }
+  }
+
+  it('keeps the colors of code on a slow machine', async () => {
+    const root = await site()
+    await writeFile(resolve(root, 'docs/other.crv'), '# Other\n\n```js\nconst a = "b" // c\n```\n')
+    await build(root)
+    const colored = await page(root, 'other/index.html')
+    await unlink(resolve(root, 'cache/render-cache.json'))
+    expect((await buildSlowly(root, 600)).warnings).toEqual([])
+    expect(await page(root, 'other/index.html')).toBe(colored)
+  })
+
+  it('names a page whose code reached the time limit and does not keep its render', async () => {
+    const root = await site()
+    await build(root)
+    await writeFile(resolve(root, 'docs/other.crv'), '# Other\n\n```js\nconst a = "b" // c\n```\n')
+    const slow = await buildSlowly(root, 20_000)
+    expect(slow.stats).toEqual({ rendered: 1, reused: 2 })
+    expect(slow.warnings).toEqual([expect.stringMatching(/^carve-press: other\.crv: .* javascript code took too long/)])
+    const uncolored = await page(root, 'other/index.html')
+    expect((await build(root)).renderStats).toEqual({ rendered: 1, reused: 2 })
+    expect(await page(root, 'other/index.html')).not.toBe(uncolored)
+    expect((await build(root)).renderStats).toEqual({ rendered: 0, reused: 3 })
   })
 
   it('re-renders a page whose source changed, and only that page', async () => {
