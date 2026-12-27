@@ -110,12 +110,19 @@ describe('published URLs', () => {
   it('escapes characters of a file name that mean something in a URL', () => {
     expect(publicPath('/C#', false)).toBe('/C%23.html')
     expect(publicPath('/100%', true)).toBe('/100%25')
-    const routes = new Set(['/C#', '/100%', '/ref/'])
-    expect(publicLink('/C#', routes, false)).toBe('/C%23.html')
-    expect(publicLink('/C#', routes, true)).toBe('/C%23')
+    const routes = new Set(['/C#', '/100%', '/ref/', '/guide', '/guide#start'])
+    expect(publicLink('/guide#start', routes, false)).toBe('/guide.html#start')
+    expect(publicLink('/100%#start', routes, false)).toBe('/100%25.html#start')
     expect(publicLink('/C%23#top', routes, false)).toBe('/C%23.html#top')
     expect(publicLink('/100%', routes, false)).toBe('/100%25.html')
     expect(publicLink('/ref%2F', routes, false)).toBe('/ref%2F')
+  })
+
+  it('links a page with a # in its name from the navigation', async () => {
+    const root = await site({ 'docs/index.crv': '# Home\n', 'docs/C#.crv': '# C sharp\n' })
+    const user = { ...config(false), locales: {}, redirects: {}, themeConfig: { sidebar: { '/': [{ text: 'G', items: [{ text: 'C', link: '/C#' }] }] } } }
+    await buildSite({ root, config: user })
+    expect(await out(resolve(root, 'out'), 'index.html')).toContain('<a href="/docs/C%23.html">C</a>')
   })
 
   it('keeps an internal link internal when it doubles the slash after the base', async () => {

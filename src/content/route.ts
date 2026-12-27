@@ -37,13 +37,11 @@ export function decodePath(path: string): string | undefined {
 
 /** Points a link to one of the `routes` at the published path; any other link stays as it is. */
 export function publicLink(link: string, routes: ReadonlySet<string>, cleanUrls: boolean): string {
-  // Generated navigation passes the bare route, in which a # is part of the name.
-  if (routes.has(link)) return publicPath(link, cleanUrls)
   if (cleanUrls) return link
   const path = /^[^?#]*/.exec(link)![0]
-  const route = decodePath(path)
-  if (route === undefined || !routes.has(route)) return link
-  return `${path}${route.endsWith('/') ? '' : '.html'}${link.slice(path.length)}`
+  const route = decodePath(path) ?? path
+  if (!routes.has(route)) return link
+  return `${path === route ? encodeRoute(path) : path}${route.endsWith('/') ? '' : '.html'}${link.slice(path.length)}`
 }
 
 /**

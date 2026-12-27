@@ -115,7 +115,9 @@ type Href = (link: string) => string
 /** The emitted URL of a link from config or frontmatter. */
 function siteHref(ctx: LayoutContext): Href {
   const routes = ctx.routes ?? new Set<string>()
-  return (link) => withBase(ctx.config.base, publicLink(link, routes, ctx.config.cleanUrls))
+  const { base, cleanUrls } = ctx.config
+  // Generated navigation passes the bare route, in which a # is part of the name.
+  return (link) => withBase(base, routes.has(link) ? publicPath(link, cleanUrls) : publicLink(link, routes, cleanUrls))
 }
 
 function navLinkHtml(item: NavItem, href: Href, current: string, className: string): string {
