@@ -4,7 +4,7 @@ import { lint, positionOf, type Diagnostic, type LintPlatform } from '@markup-ca
 import { fileSystemResolver } from '@markup-carve/carve/node'
 import type { NavItem, SidebarConfigGroup, SidebarItem, ThemeConfig } from './config.js'
 import type { Page } from './content/discover.js'
-import { decodePath, outPathForRoute } from './content/route.js'
+import { decodePath, linkedRoute, outPathForRoute } from './content/route.js'
 import { BuildError } from './errors.js'
 import type { RenderedPage } from './render/page.js'
 
@@ -115,13 +115,15 @@ export function validatePageNavOverrides(
   overrides: Array<{ relPath: string; links: Array<string | undefined> }>,
   routes: Set<string>,
   ignore: boolean,
+  site: PublishedSite = {},
 ): void {
   if (ignore) return
+  const isPublished = publishedPaths(routes, site)
   const dead: string[] = []
   for (const { relPath, links } of overrides) {
     for (const link of links) {
       if (link === undefined || !isInternal(link)) continue
-      if (!routes.has(routeWithoutHashOrQuery(link))) dead.push(`${relPath}: ${link}`)
+      if (!routes.has(link) && !isPublished(routeWithoutHashOrQuery(link)) && linkedRoute(link, routes) === undefined) dead.push(`${relPath}: ${link}`)
     }
   }
   if (dead.length > 0) {

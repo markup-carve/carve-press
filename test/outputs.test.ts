@@ -7,6 +7,7 @@ import { dirname, resolve } from 'node:path'
 import { buildSite } from '../src/build.js'
 import { checkSite } from '../src/check.js'
 import type { SiteExtension, UserConfig } from '../src/config.js'
+import { withLock } from '../src/lock.js'
 
 const roots: string[] = []
 
@@ -425,6 +426,42 @@ describe('a build whose sources or output are not as expected', () => {
     expect(await build()).toEqual(['new/index.html'])
   })
 
+  it.each([
+    ['public/logo.svg', 'docs/index.crv'],
+    ['docs/shared', 'public'],
+    ['docs/broken', 'nowhere'],
+  ])('names the link %s that turns the removal off', async (name, target) => {
+    const { root, remove, out } = await site({ ...old, 'public/keep.svg': '<svg/>' })
+    const config: UserConfig = { title: 'Site', routeManifest: false, themeConfig: { sidebar: {} } }
+    await writeFile(resolve(root, 'carve-press.config.mjs'), `export default ${JSON.stringify(config)}\n`)
+    const cli = resolve(import.meta.dirname, '../dist/cli.js')
+    const run = () => spawnSync(process.execPath, [cli, 'build', '--root', root], { encoding: 'utf8' })
+    expect(run().stderr).toBe('')
+    await symlink(resolve(root, target), resolve(root, name))
+    await removeOld(remove)
+    const linked = run()
+    expect(linked.stderr).toBe(`carve-press: files of earlier builds are not removed: ${name} is a link that the build does not read\n`)
+    expect(linked.status).toBe(0)
+    expect(existsSync(out('old.svg'))).toBe(true)
+    expect(await buildSite({ root, config, removeStale: false })).not.toHaveProperty('unreadLink')
+    await rm(resolve(root, name))
+    expect(run().stdout).toContain('removed old.svg')
+  }, 60_000)
+
+  it('names a link that appears while the build runs', async () => {
+    const { root, remove } = await site({ ...old, 'public/keep.svg': '<svg/>' })
+    let isLinked = false
+    const linking: SiteExtension = {
+      name: 'linking',
+      setup: (bus) => bus.on('buildCompleted', () => (isLinked ? symlink(resolve(root, 'docs/index.crv'), resolve(root, 'public/late.svg')) : undefined)),
+    }
+    const config: UserConfig = { title: 'Site', routeManifest: false, themeConfig: { sidebar: {} }, extensions: [linking] }
+    await buildSite({ root, config })
+    await removeOld(remove)
+    isLinked = true
+    expect(await buildSite({ root, config })).toMatchObject({ removed: [], unreadLink: 'public/late.svg' })
+  }, 30_000)
+
   it('ignores a linked folder that is excluded as a whole', async () => {
     const { root, build, remove } = await site(old, { srcExclude: ['drafts/**'] })
     await mkdir(resolve(root, 'elsewhere'))
@@ -461,6 +498,15 @@ describe('a build whose sources or output are not as expected', () => {
     await writeFile(lock, `elsewhere\n${gone}\nx`)
     await expect(build()).rejects.toThrow('another build holds the list')
   }, 90_000)
+
+  it('names both files when a process ended while it took over a lock', async () => {
+    const { root } = await site()
+    const lock = resolve(root, 'list.lock')
+    const gone = spawnSync(process.execPath, ['-e', '']).pid
+    await writeFile(lock, `${hostname()}\n${gone}\nx`)
+    await writeFile(`${lock}.takeover`, '')
+    await expect(withLock(lock, async () => undefined)).rejects.toMatchObject({ details: [`delete ${lock} and ${lock}.takeover if none is running`] })
+  }, 30_000)
 
   it('removes nothing when the configured publicDir does not exist', async () => {
     const { root, build } = await site(old)

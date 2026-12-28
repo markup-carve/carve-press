@@ -6,7 +6,7 @@ import { buildSite } from '../src/build.js'
 import type { UserConfig } from '../src/config.js'
 import { headerNavHtml, sidebarHtml } from '../src/layout/doc.js'
 import { PersistentRenderCache } from '../src/render-cache.js'
-import { publicLink, publicPath } from '../src/content/route.js'
+import { filesAtRoutes, leadsToFile, publicLink, publicPath } from '../src/content/route.js'
 import { llmsTxt } from '../src/extensions/llms-txt.js'
 import { sitemap } from '../src/extensions/sitemap.js'
 import { mapStaticRequest } from '../src/server.js'
@@ -116,6 +116,112 @@ describe('published URLs', () => {
     expect(publicLink('/C%23#top', routes, false)).toBe('/C%23.html#top')
     expect(publicLink('/100%', routes, false)).toBe('/100%25.html')
     expect(publicLink('/ref%2F', routes, false)).toBe('/ref%2F')
+  })
+
+  it.each([true, false])('reaches a page with an escape or a ? in its name with cleanUrls %s', async (cleanUrls) => {
+    const root = await site({
+      'docs/index.crv': '# Home\n\n[a](/a%20b) [b](/a%2520b) [c](/what%3F) [d](/100%#top) [e](/x%20y) [f](/x%2520y)\n',
+      'docs/a%20b.crv': '---\nredirectFrom: /was-a\n---\n# A\n',
+      'docs/what?.crv': '---\nredirectFrom: /was-what\n---\n# What\n',
+      'docs/100%.crv': '# P\n',
+      'docs/x y.crv': '# Space\n',
+      'docs/x%20y.crv': '# Escape\n',
+      'docs/blog/why?.crv': '---\ntitle: Why\ndate: 2026-01-01\n---\n# Why\n',
+    })
+    const themeConfig = { sidebar: { '/': [{ text: 'All', generate: '/' }] } }
+    const dir = (await buildSite({ root, config: { ...config(cleanUrls), locales: {}, redirects: {}, themeConfig, blog: { dir: 'blog', route: '/blog/' } } })).outDir
+    const file = (route: string) => (cleanUrls ? `${route}/index.html` : `${route}.html`)
+    const home = await out(dir, 'index.html')
+    const end = cleanUrls ? '' : '.html'
+    expect([...home.matchAll(/<a href="\/docs([^"]*)">[a-f]<\/a>/g)].map((match) => match[1])).toEqual([
+      `/a%2520b${end}`, `/a%2520b${end}`, `/what%3F${end}`, `/100%25${end}#top`, `/x%20y${end}`, `/x%2520y${end}`,
+    ])
+    const files = ['index.html', 'blog/index.html', file('was-a'), file('was-what'), 'sitemap.xml', 'llms.txt', 'feed.xml']
+    expect(await deadLinks(dir, cleanUrls, files)).toEqual([])
+  })
+
+  it.each([true, false])('opens the section a frontmatter link names, not a page with a # in its name, with cleanUrls %s', async (cleanUrls) => {
+    const action = (link: string) => `    - text: ${link}\n      link: ${link}\n`
+    const root = await site({
+      'docs/index.crv': `---\ntitle: Home\nlayout: home\nhero:\n  actions:\n${action('/guide#start')}${action('/C#')}---\n`,
+      'docs/guide.crv': '# Guide\n\n## Start\n',
+      'docs/guide#start.crv': '# Other\n',
+      'docs/C#.crv': '---\nnext:\n  text: N\n  link: /guide#start\n---\n# C\n',
+    })
+    const themeConfig = { sidebar: { '/': [{ text: 'All', generate: '/' }] } }
+    const dir = (await buildSite({ root, config: { ...config(cleanUrls), locales: {}, redirects: {}, themeConfig } })).outDir
+    const end = cleanUrls ? '' : '.html'
+    const home = await out(dir, 'index.html')
+    expect([...home.matchAll(/home-hero__action--alt" href="([^"]*)"/g)].map((match) => match[1])).toEqual([`/docs/guide${end}#start`, `/docs/C%23${end}`])
+    const page = await out(dir, cleanUrls ? 'C#/index.html' : 'C#.html')
+    expect(page).toContain(`rel="next" href="/docs/guide${end}#start"`)
+    expect(page).toContain(`<a href="/docs/guide%23start${end}">Other</a>`)
+  })
+
+  it('leaves the links to a published file to that file', async () => {
+    const root = await site({
+      'docs/index.crv': '---\ntitle: Home\nlayout: home\nhero:\n  actions:\n    - text: Go\n      link: /logo.svg#icon\n---\n[file](/logo.svg) [page](/logo.svg.html)\n',
+      'docs/logo.svg.crv': '# Logo\n',
+    })
+    const themeConfig = { sidebar: { '/': [{ text: 'All', generate: '/' }] } }
+    const user = { ...config(false), locales: {}, redirects: {}, themeConfig }
+    const run = async () => {
+      const renderCache = await PersistentRenderCache.load({ file: resolve(root, 'cache.json'), root, global: 'same' })
+      await buildSite({ root, config: user, renderCache })
+      await renderCache.save()
+      return out(resolve(root, 'out'), 'index.html')
+    }
+    expect(await run()).toContain('<a href="/docs/logo.svg.html">file</a>')
+    await mkdir(resolve(root, 'public'))
+    await writeFile(resolve(root, 'public/logo.svg'), '<svg/>')
+    const home = await run()
+    expect(home).toContain('<a href="/docs/logo.svg">file</a>')
+    expect(home).toContain('<a href="/docs/logo.svg.html">page</a>')
+    expect(home).toContain('href="/docs/logo.svg#icon">Go</a>')
+    expect(await out(resolve(root, 'out'), 'logo.svg.html')).toContain('<a href="/docs/logo.svg.html" aria-current="page">Logo</a>')
+  })
+
+  it('leaves a link to a section of a published file when a page has that name', () => {
+    const routes = new Set(['/logo.svg#icon'])
+    const files = filesAtRoutes(['logo.svg', 'other.svg'], routes)
+    expect([...files]).toEqual(['/logo.svg'])
+    expect(leadsToFile('/logo.svg#icon', files)).toBe(true)
+    expect(publicLink('/logo.svg#icon', routes, false, files)).toBe('/logo.svg#icon')
+  })
+
+  it.each([true, false])('leaves an encoded link to the published file it leads to with cleanUrls %s', async (cleanUrls) => {
+    const root = await site({
+      'docs/index.crv': '---\nnext:\n  text: N\n  link: /a%20b.svg\n---\n# Home\n\n[file](/a%20b.svg) [page](/a%2520b.svg)\n',
+      'docs/a%20b.svg.crv': '# Page\n',
+      'public/a b.svg': '<svg/>',
+    })
+    const user = { ...config(cleanUrls), locales: {}, redirects: {}, themeConfig: { sidebar: {} } }
+    const home = await out((await buildSite({ root, config: user })).outDir, 'index.html')
+    expect(home).toContain('<a href="/docs/a%20b.svg">file</a>')
+    expect(home).toContain(`<a href="/docs/a%2520b.svg${cleanUrls ? '' : '.html'}">page</a>`)
+    expect(home).toContain('rel="next" href="/docs/a%20b.svg"')
+  })
+
+  it('links the pages beside published files from the blog and from prev and next', async () => {
+    const root = await site({
+      'docs/index.crv': '---\nnext:\n  text: N\n  link: /blog/test.svg.html\nprev:\n  text: P\n  link: /blog/test.svg\n---\n# Home\n',
+      'docs/blog/test.svg.crv': '---\ntitle: Post\ndate: 2026-01-01\n---\n# Post\n',
+      'docs/blog/a.crv': '---\ntitle: PostA\ndate: 2026-01-02\n---\n# A\n',
+      'docs/blog/a.html.crv': '---\ntitle: PostB\ndate: 2026-01-03\n---\n# B\n',
+      'public/blog/test.svg': '<svg/>',
+    })
+    const user = { ...config(false), locales: {}, redirects: {}, themeConfig: { sidebar: {} }, blog: { dir: 'blog', route: '/blog/' } }
+    const dir = (await buildSite({ root, config: user })).outDir
+    const list = await out(dir, 'blog/index.html')
+    expect(list).toContain('<a href="/docs/blog/test.svg.html">Post</a>')
+    expect(list).toContain('<a href="/docs/blog/test.svg.html">Read more</a>')
+    expect(list).toContain('<a href="/docs/blog/a.html">PostA</a>')
+    expect(list).toContain('<a href="/docs/blog/a.html.html">PostB</a>')
+    const home = await out(dir, 'index.html')
+    expect(home).toContain('rel="next" href="/docs/blog/test.svg.html"')
+    expect(home).toContain('rel="prev" href="/docs/blog/test.svg"')
+    await writeFile(resolve(root, 'docs/index.crv'), '---\nnext:\n  text: N\n  link: /blog/none.html\n---\n# Home\n')
+    await expect(buildSite({ root, config: user })).rejects.toThrow('dead frontmatter prev/next')
   })
 
   it('links a page with a # in its name from the navigation', async () => {

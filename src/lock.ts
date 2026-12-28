@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { lstat, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { lstat, readFile, unlink, writeFile } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BuildError } from './errors.js'
@@ -21,29 +22,38 @@ function isRunning(pid: number): boolean {
 /** The content of a lock whose process is gone; undefined for any other. */
 async function abandoned(lock: string): Promise<string | undefined> {
   try {
-    const stats = await lstat(lock)
-    if (!stats.isFile()) return undefined
+    if (!(await lstat(lock)).isFile()) return undefined
     const owner = await readFile(lock, 'utf8')
     const [host, pid] = owner.split('\n')
-    // A process id says nothing about another machine or container.
-    const isGone = host === hostname() ? /^\d+$/.test(pid ?? '') && !isRunning(Number(pid)) : Date.now() - stats.mtimeMs > HOUR_MS
+    // A process id says nothing about another machine or container. The age is read after the content, so that a new lock never counts as old.
+    const isGone = host === hostname() ? /^\d+$/.test(pid ?? '') && !isRunning(Number(pid)) : Date.now() - (await lstat(lock)).mtimeMs > HOUR_MS
     return isGone ? owner : undefined
   } catch {
     return undefined
   }
 }
 
-/** Moves the lock away, which only one of several waiters can do, and puts it back if a new owner has it by now. */
-async function takeAway(lock: string, owner: string): Promise<void> {
-  const moved = `${lock}.${randomUUID()}`
+const takeoverFile = (lock: string): string => `${lock}.takeover`
+
+/**
+ * Deletes the lock of `owner`, a process that is gone; false while another waiter is at it. Only the holder of
+ * a second file may delete, so nobody deletes a lock that a new owner made after the check.
+ */
+async function takeAway(lock: string, owner: string): Promise<boolean> {
+  const takeover = takeoverFile(lock)
   try {
-    await rename(lock, moved)
+    await writeFile(takeover, '', { flag: 'wx' })
   } catch (error) {
-    if (isError(error, 'ENOENT')) return
+    if (isError(error, 'EEXIST')) return false
     throw error
   }
-  if ((await readFile(moved, 'utf8')) === owner) await unlink(moved)
-  else await rename(moved, lock)
+  try {
+    // Judged again, since a new lock is empty at first, as an old one can be.
+    if ((await abandoned(lock)) === owner) await unlink(lock)
+  } finally {
+    await unlink(takeover)
+  }
+  return true
 }
 
 /** Runs `action` while nothing else, in this process or another, holds the file `lock`; throws a `BuildError` when that takes too long. */
@@ -57,9 +67,12 @@ export async function withLock<T>(lock: string, action: () => Promise<T>): Promi
       if (!isError(error, 'EEXIST')) throw error
     }
     const owner = await abandoned(lock)
-    if (owner !== undefined) await takeAway(lock, owner)
-    else if (Date.now() > end) throw new BuildError('another build holds the list of written files', [`delete ${lock} if none is running`])
-    else await sleep(20)
+    if (owner !== undefined && (await takeAway(lock, owner))) continue
+    if (Date.now() > end) {
+      const files = existsSync(takeoverFile(lock)) ? `${lock} and ${takeoverFile(lock)}` : lock
+      throw new BuildError('another build holds the list of written files', [`delete ${files} if none is running`])
+    }
+    await sleep(20)
   }
   try {
     return await action()

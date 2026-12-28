@@ -50,13 +50,21 @@ export interface RenderedPage {
   isCutShort?: boolean
 }
 
+interface LinkRoutes {
+  routes: ReadonlySet<string>
+  /** Published files that a link to a page can lead to instead. */
+  files: ReadonlySet<string>
+  cleanUrls: boolean
+  digest: string
+}
+
 export interface RenderContext {
   extensions: PressExtension[]
   outlineLevels: [number, number] | false
   includeRoots: string[]
   base: string
-  /** Every page's route, when clean URLs are off and a link has to name the `.html` file. */
-  htmlRoutes?: { routes: ReadonlySet<string>; digest: string }
+  /** The route of every page, when links to pages have to change: clean URLs are off, or a file name contains a `%`. */
+  linkRoutes?: LinkRoutes
   profile?: Profile
 }
 
@@ -245,10 +253,10 @@ function rewriteUrl(value: string, base: string): string {
 }
 
 /** Rewrites a link to a page; one the author already gave the base keeps it. */
-function rewriteHref(value: string, base: string, routes: ReadonlySet<string> | undefined): string {
-  if (routes === undefined || !value.startsWith('/') || value.startsWith('//')) return rewriteUrl(value, base)
+function rewriteHref(value: string, base: string, linkRoutes: LinkRoutes | undefined): string {
+  if (linkRoutes === undefined || !value.startsWith('/') || value.startsWith('//')) return rewriteUrl(value, base)
   const link = base !== '/' && value.startsWith(base) ? value.slice(base.length - 1) : value
-  return withContentBase(base, publicLink(link, routes, false))
+  return withContentBase(base, publicLink(link, linkRoutes.routes, linkRoutes.cleanUrls, linkRoutes.files))
 }
 
 function rewriteSrcset(value: string, base: string): string {
@@ -294,20 +302,20 @@ function childNodes(node: AnyNode): AnyNode[] {
   return out
 }
 
-function rewriteContentUrls(node: AnyNode, base: string, routes?: ReadonlySet<string>): void {
+function rewriteContentUrls(node: AnyNode, base: string, linkRoutes?: LinkRoutes): void {
   if ((node.type === 'link' || node.type === 'link_reference_definition') && node.href !== undefined) {
-    node.href = rewriteHref(node.href, base, routes)
+    node.href = rewriteHref(node.href, base, linkRoutes)
   }
   if (node.type === 'image' && node.src !== undefined) node.src = rewriteUrl(node.src, base)
 
   for (const pair of node.attrs?.keyValues ?? []) {
     const key = pair[0].toLowerCase()
-    if (key === 'href') pair[1] = rewriteHref(pair[1], base, routes)
+    if (key === 'href') pair[1] = rewriteHref(pair[1], base, linkRoutes)
     else if (key === 'src') pair[1] = rewriteUrl(pair[1], base)
     else if (key === 'srcset') pair[1] = rewriteSrcset(pair[1], base)
   }
 
-  for (const child of childNodes(node)) rewriteContentUrls(child, base, routes)
+  for (const child of childNodes(node)) rewriteContentUrls(child, base, linkRoutes)
 }
 
 const LEGACY_INCLUDE = /^([ \t]*)%%[ \t]*@include:/
@@ -373,7 +381,7 @@ function renderUntracked(page: Page, ctx: RenderContext): RenderedPage {
     includePaths.add(resolvePath(root, dependency.file))
   }
   stack.prepare(ast)
-  rewriteContentUrls(ast as unknown as AnyNode, ctx.base, ctx.htmlRoutes?.routes)
+  rewriteContentUrls(ast as unknown as AnyNode, ctx.base, ctx.linkRoutes)
   let html: string
   try {
     const result = renderWithDocumentTransforms(ast, stack.transforms, {

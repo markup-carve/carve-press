@@ -19,7 +19,7 @@ import {
   type UserConfig,
 } from './config.js'
 import { discoverPages, excludeMatcher, type Page } from './content/discover.js'
-import { outPathForRoute, routeKey } from './content/route.js'
+import { filesAtRoutes, outPathForRoute, routeKey } from './content/route.js'
 import { buildExtensionStack } from './render/extensions.js'
 import type { NormalizedIsland } from './render/islands.js'
 import type { ShikiOptions } from './render/shiki.js'
@@ -63,6 +63,8 @@ export interface BuildResult {
   renderCacheBlocked?: string
   /** Files of earlier builds that this one removed, relative to `outDir`. */
   removed: string[]
+  /** A link in `srcDir` or `publicDir`, relative to the project, that kept this build from removing files of earlier ones. */
+  unreadLink?: string
   /** Why the list of written files could not be stored, when it could not. */
   outputListError?: Error
 }
@@ -209,12 +211,19 @@ async function copyEngineWithDependencies(engineDir: string, outputs: OutputFile
   await copyEngineRuntime(entitiesEsm, entitiesDir, imports, outputs)
 }
 
-/** Returns the copied files, relative to `src`. */
-/**
- * The pages below `srcDir` with their time of change. Undefined where a linked folder hides pages,
- * since page discovery does not follow it.
- */
-async function pageState(srcDir: string, srcExclude: string[], folder = ''): Promise<string[] | undefined> {
+/** A link that the build does not read, so what lies behind it may be missing from the sources. */
+class UnreadLink extends Error {
+  constructor(readonly path: string) {
+    super(`${path} is a link`)
+  }
+}
+
+async function leadsToFile(path: string): Promise<boolean> {
+  return stat(path).then((stats) => stats.isFile(), () => false)
+}
+
+/** The pages below `srcDir` with their time of change. Page discovery does not follow a linked folder, so one throws. */
+async function pageState(srcDir: string, srcExclude: string[], folder = ''): Promise<string[]> {
   const isExcluded = excludeMatcher(srcExclude)
   const isFolderExcluded = excludeMatcher(srcExclude.filter((glob) => glob.endsWith('**')))
   const files: string[] = []
@@ -223,11 +232,9 @@ async function pageState(srcDir: string, srcExclude: string[], folder = ''): Pro
     const path = resolve(srcDir, relPath)
     if (entry.isDirectory()) {
       if (entry.name.startsWith('.')) continue
-      const below = await pageState(srcDir, srcExclude, `${relPath}/`)
-      if (below === undefined) return undefined
-      files.push(...below)
-    } else if (entry.isSymbolicLink() && !isFolderExcluded(`${relPath}/`) && !(await stat(path)).isFile()) {
-      return undefined
+      files.push(...(await pageState(srcDir, srcExclude, `${relPath}/`)))
+    } else if (entry.isSymbolicLink() && !isFolderExcluded(`${relPath}/`) && !(await leadsToFile(path))) {
+      throw new UnreadLink(path)
     } else if (entry.name.endsWith('.crv') && !isExcluded(relPath)) {
       files.push(`${relPath}:${(await stat(path, { bigint: true })).ctimeNs}`)
     }
@@ -235,21 +242,20 @@ async function pageState(srcDir: string, srcExclude: string[], folder = ''): Pro
   return files.sort()
 }
 
-/** The files below `dir` with their time of change; undefined where a link stands, which the build does not copy. */
-async function publicState(dir: string): Promise<string[] | undefined> {
+/** The files below `dir` with their time of change. The build does not copy a link, so one throws. */
+async function publicState(dir: string): Promise<string[]> {
   const files: string[] = []
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const path = resolve(dir, entry.name)
-    if (entry.isSymbolicLink()) return undefined
+    if (entry.isSymbolicLink()) throw new UnreadLink(path)
     if (entry.isDirectory()) {
-      const below = await publicState(path)
-      if (below === undefined) return undefined
-      files.push(...below)
+      files.push(...(await publicState(path)))
     } else files.push(`${path}:${(await stat(path, { bigint: true })).ctimeNs}`)
   }
   return files.sort()
 }
 
+/** Returns the copied files, relative to `src`. */
 async function copyDirectoryContents(src: string, dest: string, outputs: OutputFiles): Promise<string[]> {
   const copied: string[] = []
   const entries = await readdir(src, { withFileTypes: true })
@@ -888,9 +894,15 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     if ((await directoryExists(publicDir)) !== hasPublicDir || (!hasPublicDir && opts.config.publicDir !== undefined)) return undefined
     const pages = await pageState(srcDir, config.srcExclude)
     const publicFiles = hasPublicDir ? await publicState(publicDir) : []
-    return pages && publicFiles && JSON.stringify([pages, publicFiles])
+    return JSON.stringify([pages, publicFiles])
   }
-  const sourcesBefore = await listSources().catch(() => undefined)
+  let unreadLink: string | undefined
+  const readSources = () =>
+    listSources().catch((error: unknown) => {
+      if (error instanceof UnreadLink) unreadLink = relative(opts.root, error.path).split(sep).join('/')
+      return undefined
+    })
+  const sourcesBefore = await readSources()
   const publicFiles = hasPublicDir ? await copyDirectoryContents(publicDir, outDir, outputs) : []
   const assets: AssetManifest = {}
   const hashAssets = config.assets.hash
@@ -941,7 +953,11 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     routes,
     redirects: redirectPayload.redirects,
   })
-  const htmlRoutes = config.cleanUrls ? undefined : { routes, digest: sha256([...routes].sort().join('\n')) }
+  const hasLinksToChange = !config.cleanUrls || pages.some((page) => page.route.includes('%'))
+  const files = filesAtRoutes(publicFiles, routes)
+  const linkRoutes = hasLinksToChange
+    ? { routes, files, cleanUrls: config.cleanUrls, digest: sha256(JSON.stringify([[...routes].sort(), [...files].sort()])) }
+    : undefined
   const rendered: RenderedPage[] = []
   const metas = new Map<string, PageMeta>()
   for (const page of pages) {
@@ -954,7 +970,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
       outlineLevels: renderOutlineLevels(outline),
       includeRoots: [srcDir, opts.root],
       base: config.base,
-      htmlRoutes,
+      linkRoutes,
       ...(config.carve.profile === undefined ? {} : { profile: config.carve.profile }),
     }
     const result =
@@ -973,7 +989,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     outlineLevels: renderOutlineLevels(notFoundOutline),
     includeRoots: [srcDir, opts.root],
     base: config.base,
-    htmlRoutes,
+    linkRoutes,
     ...(config.carve.profile === undefined ? {} : { profile: config.carve.profile }),
   })
 
@@ -1027,6 +1043,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     }),
     routes,
     config.ignoreDeadLinks,
+    published,
   )
 
   const layouts = { ...LAYOUTS, ...config.layouts }
@@ -1068,6 +1085,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
       labels: locale.labels,
       meta,
       routes,
+      files,
     })
 
     const outPath = resolve(outDir, outPathForRoute(result.page.route, config.cleanUrls))
@@ -1095,6 +1113,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     labels: expandedNotFoundLocale.labels,
     meta: notFoundMeta,
     routes,
+    files,
   })
   const notFoundOutPath = resolve(outDir, '404.html')
   await mkdir(dirname(notFoundOutPath), { recursive: true })
@@ -1105,7 +1124,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
   if (opts.writeManifest !== false) {
     await writeRouteManifest(opts.root, config.routeManifest, routes)
   }
-  const { removed, error: outputListError } = await outputs.finish(async () => pages.length > 0 && sourcesBefore !== undefined && (await listSources()) === sourcesBefore)
+  const { removed, error: outputListError } = await outputs.finish(async () => pages.length > 0 && sourcesBefore !== undefined && (await readSources()) === sourcesBefore)
   const renderStats = renderCache?.stats ?? { rendered: rendered.length, reused: 0 }
   return {
     rendered,
@@ -1114,6 +1133,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     renderStats: { ...renderStats },
     ...(renderCacheBlocked === undefined ? {} : { renderCacheBlocked }),
     removed,
+    ...(unreadLink === undefined || opts.removeStale === false ? {} : { unreadLink }),
     ...(outputListError === undefined ? {} : { outputListError }),
   }
 }

@@ -18,7 +18,7 @@ export function outPathForRoute(route: string, cleanUrls: boolean): string {
 
 /** A route comes from a file name, where these characters are literal; in a URL they are syntax. */
 function encodeRoute(route: string): string {
-  return route.replace(/[%#]/g, encodeURIComponent)
+  return route.replace(/[%#?]/g, encodeURIComponent)
 }
 
 /** The URL path a route is published under: its `.html` file when clean URLs are off. */
@@ -35,13 +35,41 @@ export function decodePath(path: string): string | undefined {
   }
 }
 
-/** Points a link to one of the `routes` at the published path; any other link stays as it is. */
-export function publicLink(link: string, routes: ReadonlySet<string>, cleanUrls: boolean): string {
-  if (cleanUrls) return link
-  const path = /^[^?#]*/.exec(link)![0]
-  const route = decodePath(path) ?? path
-  if (!routes.has(route)) return link
-  return `${path === route ? encodeRoute(path) : path}${route.endsWith('/') ? '' : '.html'}${link.slice(path.length)}`
+const NO_FILES: ReadonlySet<string> = new Set()
+
+/**
+ * The page a link names before any `?` or `#`; none when the link leads to one of the `files`. An escape that leads
+ * nowhere can be part of a file name.
+ */
+export function linkedRoute(link: string, routes: ReadonlySet<string>, files = NO_FILES): string | undefined {
+  const path = linkPath(link)
+  const decoded = decodePath(path)
+  if (leadsToFile(link, files)) return undefined
+  if (decoded !== undefined && routes.has(decoded)) return decoded
+  return routes.has(path) ? path : undefined
+}
+
+/** Whether a link leads to one of the `files`. */
+export function leadsToFile(link: string, files = NO_FILES): boolean {
+  return files.has(decodePath(linkPath(link)) ?? '')
+}
+
+/** Those of the published `files` that a link to one of the `routes` can lead to instead, as URL paths. */
+export function filesAtRoutes(files: string[], routes: ReadonlySet<string>): Set<string> {
+  const paths = new Set([...routes].flatMap((route) => [route, linkPath(route), decodePath(route) ?? route]))
+  return new Set(files.map((file) => `/${file}`).filter((path) => paths.has(path)))
+}
+
+function linkPath(link: string): string {
+  return /^[^?#]*/.exec(link)![0]
+}
+
+/** Points a link to one of the `routes` at the published path; any other link, also to one of the `files`, stays as it is. */
+export function publicLink(link: string, routes: ReadonlySet<string>, cleanUrls: boolean, files = NO_FILES): string {
+  const path = linkPath(link)
+  const route = linkedRoute(link, routes, files)
+  if (route === undefined) return link
+  return `${path === route ? encodeRoute(path) : path}${cleanUrls || route.endsWith('/') ? '' : '.html'}${link.slice(path.length)}`
 }
 
 /**
