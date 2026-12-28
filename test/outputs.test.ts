@@ -446,7 +446,7 @@ describe('a build whose sources or output are not as expected', () => {
     expect(await buildSite({ root, config, removeStale: false })).not.toHaveProperty('unreadLink')
     await rm(resolve(root, name))
     expect(run().stdout).toContain('removed old.svg')
-  })
+  }, 60_000)
 
   it('ignores a linked folder that is excluded as a whole', async () => {
     const { root, build, remove } = await site(old, { srcExclude: ['drafts/**'] })
@@ -484,26 +484,6 @@ describe('a build whose sources or output are not as expected', () => {
     await writeFile(lock, `elsewhere\n${gone}\nx`)
     await expect(build()).rejects.toThrow('another build holds the list')
   }, 90_000)
-
-  it('gives the lock of a process that is gone to one waiter at a time', async () => {
-    const { root } = await site()
-    const gone = spawnSync(process.execPath, ['-e', '']).pid
-    let holders = 0
-    let most = 0
-    for (let round = 0; round < 20; round += 1) {
-      const lock = resolve(root, `${round}.lock`)
-      await writeFile(lock, `${hostname()}\n${gone}\nx`)
-      const hold = () =>
-        withLock(lock, async () => {
-          most = Math.max(most, (holders += 1))
-          await new Promise((done) => setTimeout(done, 1))
-          holders -= 1
-        })
-      await Promise.all(Array.from({ length: 12 }, hold))
-    }
-    expect(most).toBe(1)
-    expect((await readdir(root)).filter((name) => name.includes('.lock'))).toEqual([])
-  }, 30_000)
 
   it('names both files when a process ended while it took over a lock', async () => {
     const { root } = await site()

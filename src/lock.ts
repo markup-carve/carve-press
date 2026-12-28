@@ -22,12 +22,11 @@ function isRunning(pid: number): boolean {
 /** The content of a lock whose process is gone; undefined for any other. */
 async function abandoned(lock: string): Promise<string | undefined> {
   try {
-    const stats = await lstat(lock)
-    if (!stats.isFile()) return undefined
+    if (!(await lstat(lock)).isFile()) return undefined
     const owner = await readFile(lock, 'utf8')
     const [host, pid] = owner.split('\n')
-    // A process id says nothing about another machine or container.
-    const isGone = host === hostname() ? /^\d+$/.test(pid ?? '') && !isRunning(Number(pid)) : Date.now() - stats.mtimeMs > HOUR_MS
+    // A process id says nothing about another machine or container. The age is read after the content, so that a new lock never counts as old.
+    const isGone = host === hostname() ? /^\d+$/.test(pid ?? '') && !isRunning(Number(pid)) : Date.now() - (await lstat(lock)).mtimeMs > HOUR_MS
     return isGone ? owner : undefined
   } catch {
     return undefined
