@@ -14,7 +14,7 @@ import type { RenderedPage } from '../render/page.js'
 import type { FlatLink } from '../nav.js'
 import { sanitizeSvg } from '@markup-carve/carve/extensions'
 import { BuildError } from '../errors.js'
-import { linkedRoute, publicLink, publicPath } from '../content/route.js'
+import { leadsToFile, linkedRoute, publicLink, publicPath } from '../content/route.js'
 import { htmlDocument, escapeAttr, escapeText, withBase } from './shell.js'
 
 export { htmlDocument }
@@ -44,8 +44,8 @@ export interface LayoutContext {
     next?: FlatLink | false
   }
   routes?: Set<string>
-  /** The routes without those that a file of `publicDir` has as its path. */
-  linkedPages?: ReadonlySet<string>
+  /** The files of `publicDir` that a link to a page can lead to instead, as URL paths. */
+  files?: ReadonlySet<string>
 }
 
 export type Layout = (ctx: LayoutContext) => string
@@ -121,16 +121,15 @@ function siteHref(ctx: LayoutContext): Href {
   const routes = ctx.routes ?? new Set<string>()
   const { base, cleanUrls } = ctx.config
   // Generated navigation passes the bare route, in which a # is part of the name.
-  return (link) => withBase(base, routes.has(link) ? publicPath(link, cleanUrls) : publicLink(link, routes, cleanUrls))
+  return (link) => withBase(base, routes.has(link) ? publicPath(link, cleanUrls) : publicLink(link, routes, cleanUrls, ctx.files))
 }
 
 /** The emitted URL of a link from frontmatter, in which a # starts a section if there is a page before it. */
 function authoredHref(ctx: LayoutContext): Href {
   const { base, cleanUrls } = ctx.config
   const routes = ctx.routes ?? new Set<string>()
-  const linkedPages = ctx.linkedPages ?? routes
   const site = siteHref(ctx)
-  return (link) => (linkedRoute(link, routes) === undefined ? site(link) : withBase(base, publicLink(link, linkedPages, cleanUrls)))
+  return (link) => (linkedRoute(link, routes) === undefined && !leadsToFile(link, ctx.files) ? site(link) : withBase(base, publicLink(link, routes, cleanUrls, ctx.files)))
 }
 
 function navLinkHtml(item: NavItem, href: Href, current: string, className: string): string {

@@ -48,7 +48,8 @@ async function takeAway(lock: string, owner: string): Promise<boolean> {
     throw error
   }
   try {
-    if ((await readFile(lock, 'utf8').catch(() => undefined)) === owner) await unlink(lock)
+    // Judged again, since a new lock is empty at first, as an old one can be.
+    if ((await abandoned(lock)) === owner) await unlink(lock)
   } finally {
     await unlink(takeover)
   }

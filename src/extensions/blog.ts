@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import type { SiteExtension } from '../config.js'
 import type { Page } from '../content/discover.js'
 import { blocks, frontmatterExcerpt, headingTitle, proseExcerpt, regionExcerpt } from '../content/excerpt.js'
-import { publicPath, routeKey } from '../content/route.js'
+import { linkedRoute, publicPath, routeKey } from '../content/route.js'
 import { SourceError } from '../errors.js'
 
 export interface BlogOptions {
@@ -75,14 +75,14 @@ function tagSlug(tag: string): string {
     .replace(/^-+|-+$/g, '') || 'tag'
 }
 
-function listSource(title: string, description: string, posts: BlogPost[], route: string): string {
+function listSource(title: string, description: string, posts: BlogPost[], route: string, urlOf: (page: Page) => string): string {
   const lines = [`# ${title}`, '']
   if (description !== '') lines.push(description, '')
   for (const post of posts) {
     // A blank line after the heading is load-bearing: Carve folds the lines
     // directly below a heading into it, which ran the title, the date, and the
     // tags together as one oversized run-on line.
-    lines.push('{.blog-card}', '::: div', `## [${post.title}](${publicPath(post.page.route, true)})`, '')
+    lines.push('{.blog-card}', '::: div', `## [${post.title}](${urlOf(post.page)})`, '')
     lines.push('{.blog-card__meta}', post.date.toISOString().slice(0, 10), '')
     if (post.tags.length > 0) {
       lines.push('{.blog-card__tags}')
@@ -94,7 +94,7 @@ function listSource(title: string, description: string, posts: BlogPost[], route
       lines.push('')
     }
     if (post.excerpt !== '') lines.push(post.excerpt, '')
-    lines.push(`[Read more](${publicPath(post.page.route, true)})`, '', ':::', '')
+    lines.push(`[Read more](${urlOf(post.page)})`, '', ':::', '')
   }
   return lines.join('\n')
 }
@@ -115,8 +115,10 @@ export function blog(opts: Required<BlogOptions>): SiteExtension {
     name: 'blog',
     setup(bus) {
       let srcDir = ''
+      let cleanUrls = true
       bus.on('buildStarted', ({ config }) => {
         srcDir = config.srcDir
+        cleanUrls = config.cleanUrls
       })
       bus.on(
         'contentDiscovered',
@@ -142,6 +144,13 @@ export function blog(opts: Required<BlogOptions>): SiteExtension {
             .filter((post) => post.page.frontmatter.draft !== true)
             .sort((a, b) => b.date.getTime() - a.date.getTime())
 
+          const routes = new Set(pages.map((page) => page.route))
+          // The published address, unless it reads as a link to another page.
+          const urlOf = ({ route }: Page): string => {
+            const url = publicPath(route, cleanUrls)
+            return linkedRoute(url, routes) === undefined ? url : publicPath(route, true)
+          }
+
           const existing = new Set(pages.map((page) => routeKey(page.route)))
           const add = (page: Page) => {
             const key = routeKey(page.route)
@@ -154,7 +163,7 @@ export function blog(opts: Required<BlogOptions>): SiteExtension {
           const pagesNeeded = Math.max(1, Math.ceil(posts.length / perPage))
           for (let page = 1; page <= pagesNeeded; page += 1) {
             const slice = posts.slice((page - 1) * perPage, page * perPage)
-            add(virtualPage(pageRoute(opts.route, page), `.carve-press/blog/${page}.crv`, opts.title, listSource(opts.title, opts.description, slice, opts.tagsRoute), srcDir))
+            add(virtualPage(pageRoute(opts.route, page), `.carve-press/blog/${page}.crv`, opts.title, listSource(opts.title, opts.description, slice, opts.tagsRoute, urlOf), srcDir))
           }
 
           const byTag = new Map<string, BlogPost[]>()
@@ -167,7 +176,7 @@ export function blog(opts: Required<BlogOptions>): SiteExtension {
             '',
           ].join('\n'), srcDir))
           for (const tag of tags) {
-            add(virtualPage(routeJoin(opts.tagsRoute, `${tagSlug(tag)}/`), `.carve-press/blog/tags/${tagSlug(tag)}.crv`, tag, listSource(tag, '', byTag.get(tag) ?? [], opts.tagsRoute), srcDir))
+            add(virtualPage(routeJoin(opts.tagsRoute, `${tagSlug(tag)}/`), `.carve-press/blog/tags/${tagSlug(tag)}.crv`, tag, listSource(tag, '', byTag.get(tag) ?? [], opts.tagsRoute, urlOf), srcDir))
           }
         },
         'blog',

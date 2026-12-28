@@ -448,6 +448,20 @@ describe('a build whose sources or output are not as expected', () => {
     expect(run().stdout).toContain('removed old.svg')
   }, 60_000)
 
+  it('names a link that appears while the build runs', async () => {
+    const { root, remove } = await site({ ...old, 'public/keep.svg': '<svg/>' })
+    let isLinked = false
+    const linking: SiteExtension = {
+      name: 'linking',
+      setup: (bus) => bus.on('buildCompleted', () => (isLinked ? symlink(resolve(root, 'docs/index.crv'), resolve(root, 'public/late.svg')) : undefined)),
+    }
+    const config: UserConfig = { title: 'Site', routeManifest: false, themeConfig: { sidebar: {} }, extensions: [linking] }
+    await buildSite({ root, config })
+    await removeOld(remove)
+    isLinked = true
+    expect(await buildSite({ root, config })).toMatchObject({ removed: [], unreadLink: 'public/late.svg' })
+  }, 30_000)
+
   it('ignores a linked folder that is excluded as a whole', async () => {
     const { root, build, remove } = await site(old, { srcExclude: ['drafts/**'] })
     await mkdir(resolve(root, 'elsewhere'))

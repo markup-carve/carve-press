@@ -19,7 +19,7 @@ import {
   type UserConfig,
 } from './config.js'
 import { discoverPages, excludeMatcher, type Page } from './content/discover.js'
-import { outPathForRoute, routeKey } from './content/route.js'
+import { filesAtRoutes, outPathForRoute, routeKey } from './content/route.js'
 import { buildExtensionStack } from './render/extensions.js'
 import type { NormalizedIsland } from './render/islands.js'
 import type { ShikiOptions } from './render/shiki.js'
@@ -897,10 +897,12 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     return JSON.stringify([pages, publicFiles])
   }
   let unreadLink: string | undefined
-  const sourcesBefore = await listSources().catch((error: unknown) => {
-    if (error instanceof UnreadLink) unreadLink = relative(opts.root, error.path).split(sep).join('/')
-    return undefined
-  })
+  const readSources = () =>
+    listSources().catch((error: unknown) => {
+      if (error instanceof UnreadLink) unreadLink = relative(opts.root, error.path).split(sep).join('/')
+      return undefined
+    })
+  const sourcesBefore = await readSources()
   const publicFiles = hasPublicDir ? await copyDirectoryContents(publicDir, outDir, outputs) : []
   const assets: AssetManifest = {}
   const hashAssets = config.assets.hash
@@ -952,10 +954,10 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     redirects: redirectPayload.redirects,
   })
   const hasLinksToChange = !config.cleanUrls || pages.some((page) => page.route.includes('%'))
-  const publicPaths = new Set(publicFiles.map((file) => `/${file}`))
-  // Such a page is reached by its `.html` file.
-  const linkedPages = new Set([...routes].filter((route) => !publicPaths.has(route)))
-  const linkRoutes = hasLinksToChange ? { routes: linkedPages, cleanUrls: config.cleanUrls, digest: sha256([...linkedPages].sort().join('\n')) } : undefined
+  const files = filesAtRoutes(publicFiles, routes)
+  const linkRoutes = hasLinksToChange
+    ? { routes, files, cleanUrls: config.cleanUrls, digest: sha256(JSON.stringify([[...routes].sort(), [...files].sort()])) }
+    : undefined
   const rendered: RenderedPage[] = []
   const metas = new Map<string, PageMeta>()
   for (const page of pages) {
@@ -1041,6 +1043,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     }),
     routes,
     config.ignoreDeadLinks,
+    published,
   )
 
   const layouts = { ...LAYOUTS, ...config.layouts }
@@ -1082,7 +1085,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
       labels: locale.labels,
       meta,
       routes,
-      linkedPages,
+      files,
     })
 
     const outPath = resolve(outDir, outPathForRoute(result.page.route, config.cleanUrls))
@@ -1110,7 +1113,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
     labels: expandedNotFoundLocale.labels,
     meta: notFoundMeta,
     routes,
-    linkedPages,
+    files,
   })
   const notFoundOutPath = resolve(outDir, '404.html')
   await mkdir(dirname(notFoundOutPath), { recursive: true })
@@ -1121,7 +1124,7 @@ async function runBuild(opts: BuildOptions, run: { outputs?: OutputFiles }): Pro
   if (opts.writeManifest !== false) {
     await writeRouteManifest(opts.root, config.routeManifest, routes)
   }
-  const { removed, error: outputListError } = await outputs.finish(async () => pages.length > 0 && sourcesBefore !== undefined && (await listSources()) === sourcesBefore)
+  const { removed, error: outputListError } = await outputs.finish(async () => pages.length > 0 && sourcesBefore !== undefined && (await readSources()) === sourcesBefore)
   const renderStats = renderCache?.stats ?? { rendered: rendered.length, reused: 0 }
   return {
     rendered,

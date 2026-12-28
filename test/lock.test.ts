@@ -66,4 +66,10 @@ describe('withLock', () => {
     await fs.utimes(lock, HOURS_AGO, HOURS_AGO)
     expect(await waitFor('elsewhere\n2\nnew', 'before')).toBe(true)
   })
+
+  it('leaves a new lock alone that is still empty like the old one', async () => {
+    await writeFile(lock, '')
+    await fs.utimes(lock, HOURS_AGO, HOURS_AGO)
+    expect(await waitFor('', 'after')).toBe(true)
+  })
 })

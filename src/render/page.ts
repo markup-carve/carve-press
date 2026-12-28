@@ -52,6 +52,8 @@ export interface RenderedPage {
 
 interface LinkRoutes {
   routes: ReadonlySet<string>
+  /** Published files that a link to a page can lead to instead. */
+  files: ReadonlySet<string>
   cleanUrls: boolean
   digest: string
 }
@@ -61,7 +63,7 @@ export interface RenderContext {
   outlineLevels: [number, number] | false
   includeRoots: string[]
   base: string
-  /** The route of every page a link can name, when links to pages have to change: clean URLs are off, or a file name contains a `%`. */
+  /** The route of every page, when links to pages have to change: clean URLs are off, or a file name contains a `%`. */
   linkRoutes?: LinkRoutes
   profile?: Profile
 }
@@ -254,7 +256,7 @@ function rewriteUrl(value: string, base: string): string {
 function rewriteHref(value: string, base: string, linkRoutes: LinkRoutes | undefined): string {
   if (linkRoutes === undefined || !value.startsWith('/') || value.startsWith('//')) return rewriteUrl(value, base)
   const link = base !== '/' && value.startsWith(base) ? value.slice(base.length - 1) : value
-  return withContentBase(base, publicLink(link, linkRoutes.routes, linkRoutes.cleanUrls))
+  return withContentBase(base, publicLink(link, linkRoutes.routes, linkRoutes.cleanUrls, linkRoutes.files))
 }
 
 function rewriteSrcset(value: string, base: string): string {
