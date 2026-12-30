@@ -15,7 +15,7 @@ locales: {
     lang: 'de-DE',
     label: 'Deutsch',
     title: 'CarvePress',
-    description: 'Ein statischer Dokumentationsgenerator fuer Carve.',
+    description: 'Ein statischer Dokumentationsgenerator für Carve.',
     themeConfig: {
       labels: { search: 'Suchen' },
       nav: [{ text: 'Start', link: '/de/' }],

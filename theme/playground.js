@@ -33,6 +33,7 @@ export const PLAYGROUND_EXTENSION_EXCLUSIONS = {
   mermaid: 'requires Mermaid, enabled only when the site ships it',
   plantuml: 'requires a PlantUML renderer',
   presets: 'aggregates excluded diagram/chart factories',
+  tableChart: 'requires Chart.js, enabled only when the site ships it',
   vegaLite: 'requires Vega-Lite/Vega renderer',
   wavedrom: 'requires WaveDrom renderer',
 
@@ -93,6 +94,7 @@ export const PLAYGROUND_EXTENSION_EXCLUSIONS = {
   isUrlAllowed: CORE_ENTRY,
   link: CORE_ENTRY,
   lint: CORE_ENTRY,
+  lintWithDiagnostics: CORE_ENTRY,
   listItem: CORE_ENTRY,
   mergeTree: CORE_ENTRY,
   migrateTree: CORE_ENTRY,
@@ -673,6 +675,7 @@ class CarvePlayground extends HTMLElementBase {
             {
               mermaid: this.dataset.playgroundMermaid !== undefined,
               chart: this.dataset.playgroundChart !== undefined,
+              tableChart: this.dataset.playgroundChart !== undefined,
             },
           ),
         )

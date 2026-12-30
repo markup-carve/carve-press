@@ -13,7 +13,7 @@
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=20.6"
+    "node": ">=20.19"
   },
   "bin": {
     "carve-press": "./dist/cli.js"

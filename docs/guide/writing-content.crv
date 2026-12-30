@@ -109,8 +109,8 @@ Values that appear across many pages - a supported version, a package name - can
 
 ``` ts "carve-press.config.ts"
 substitutions: {
-  enginever: { value: '0.1.0', format: 'code' },
-  minnode: '20',
+  enginever: { value: '0.2.4', format: 'code' },
+  minnode: '20.19',
 }
 ```
 

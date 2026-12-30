@@ -1,3 +1,4 @@
+import { VERSION } from '@markup-carve/carve'
 import { defineConfig, llmsTxt, pageLayout, sitemap } from './dist/index.js'
 
 export default defineConfig({
@@ -97,8 +98,8 @@ export default defineConfig({
     type: 'rss',
   },
   substitutions: {
-    minnode: '20',
-    enginever: { value: '0.2.3', format: 'code' },
+    minnode: '20.19',
+    enginever: { value: VERSION, format: 'code' },
   },
   redirects: {
     '/old-guide/': '/guide/getting-started',
@@ -117,7 +118,7 @@ export default defineConfig({
       lang: 'de-DE',
       label: 'Deutsch',
       title: 'CarvePress',
-      description: 'Ein statischer Dokumentationsgenerator fuer Carve.',
+      description: 'Ein statischer Dokumentationsgenerator für Carve.',
       themeConfig: {
         nav: [
           { text: 'Start', link: '/de/' },

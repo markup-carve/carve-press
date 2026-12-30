@@ -33,11 +33,11 @@ export default defineConfig({
 | `routeManifest` | `string | false` | `'routes.json'` | `'state/routes.json'` |
 | `head` | `[string, Record<string, string>][]` | `[]` | `[['meta', { name: 'theme-color', content: '#111827' }]]` |
 | `redirects` | `Record<string, string>` | `{}` | `{ '/old/': '/new/' }` |
-| `robots` | `boolean \| { sitemap?: string \| false }` | `true` | `{ sitemap: 'map.xml' }` |
-| `substitutions` | `Record<string, string \| { value, format }>` | `{}` | `{ minnode: '20' }` |
+| `robots` | `boolean | { sitemap?: string | false }` | `true` | `{ sitemap: 'map.xml' }` |
+| `substitutions` | `Record<string, string | { value, format }>` | `{}` | `{ minnode: '20.19' }` |
 | `assets` | `{ hash?: boolean }` | `{ hash: true }` | `{ hash: false }` |
 | `rewrites` | `Record<string, string>` | `{}` | `{ 'pkg/a/docs/*': '/a/*' }` |
-| `islands` | `Record<string, string \| { module, hydrate }>` | `{}` | `{ counter: 'islands/counter.js' }` |
+| `islands` | `Record<string, string | { module, hydrate }>` | `{}` | `{ counter: 'islands/counter.js' }` |
 | `layouts` | `Record<string, Layout>` | `{}` | `{ landing: myLayout }` |
 | `locales` | `Record<string, LocaleConfig>` | `{}` | `{ '/de/': { lang: 'de-DE', label: 'Deutsch' } }` |
 | `dev.incremental` | `boolean` | `false` | `true` |

@@ -554,6 +554,15 @@ describe('playground client', () => {
     ])
   })
 
+  it('enables chart extensions only where the site ships Chart.js', async () => {
+    const mod = await import(`${pathToFileURL(resolve(import.meta.dirname, '../theme/playground.js')).href}?charts=${Date.now()}`)
+    const build = mod.buildPlaygroundExtensions as (engine: Record<string, unknown>, available?: Record<string, boolean>) => Array<{ name: string }>
+    const engine = { chart: carveExtensions.chart, tableChart: () => ({ extensions: [], renderers: {} }) }
+
+    expect(build(engine)).toEqual([])
+    expect(build(engine, { chart: true, tableChart: true }).map((extension) => extension.name)).toEqual(['chart', 'tableChart'])
+  })
+
   it('fails the drift guard for an unclassified engine export', async () => {
     const mod = await import(`${pathToFileURL(resolve(import.meta.dirname, '../theme/playground.js')).href}?drift=${Date.now()}`)
     const classify = mod.classifyEngineExport as (name: string, value: unknown) => { kind: string }
