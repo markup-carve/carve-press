@@ -35,6 +35,7 @@ import {
 import { importConfig } from './config-loader.js'
 import { BuildEventBus } from './events.js'
 import type { RedirectEntry } from './events.js'
+import { carveEngineDistPath, esmEntry } from './engine-files.js'
 import { BuildError, SourceError } from './errors.js'
 import { OutputFiles } from './outputs.js'
 import { renderCacheBlocker, sha256, type RenderCache, type RenderStats } from './render-cache.js'
@@ -50,8 +51,6 @@ const defaultCodeCopyScriptPath = require.resolve('../theme/code-copy.js')
 const defaultOutlineScriptPath = require.resolve('../theme/outline.js')
 const defaultNavScriptPath = require.resolve('../theme/nav.js')
 const defaultIslandsScriptPath = require.resolve('../theme/islands.js')
-const carveGrammarPath = require.resolve('@markup-carve/carve-grammars/textmate/carve.tmLanguage.json')
-const carveEngineDistPath = resolve(dirname(carveGrammarPath), '../../carve/dist')
 let configLoadVersion = 0
 
 export interface BuildResult {
@@ -189,16 +188,15 @@ async function copyEngineRuntime(
  * import is rewritten to a relative path.
  */
 async function copyEngineWithDependencies(engineDir: string, outputs: OutputFiles): Promise<void> {
-  const engineRequire = createRequire(resolve(carveEngineDistPath, 'index.js'))
-  const parse5Cjs = engineRequire.resolve('parse5')
-  const parse5Esm = resolve(dirname(parse5Cjs), '..')
-  const entitiesEsm = resolve(dirname(createRequire(parse5Cjs).resolve('entities/decode')), '../esm')
+  const parse5Entry = esmEntry('parse5', resolve(carveEngineDistPath, 'index.js'))
+  const decodeEntry = esmEntry('entities/decode', parse5Entry)
+  const escapeEntry = esmEntry('entities/escape', parse5Entry)
   const parse5Dir = resolve(engineDir, 'vendor/parse5')
   const entitiesDir = resolve(engineDir, 'vendor/entities')
   const modules = [
-    { specifier: 'parse5', from: resolve(parse5Esm, 'index.js'), target: resolve(parse5Dir, 'index.js') },
-    { specifier: 'entities/decode', from: resolve(entitiesEsm, 'decode.js'), target: resolve(entitiesDir, 'decode.js') },
-    { specifier: 'entities/escape', from: resolve(entitiesEsm, 'escape.js'), target: resolve(entitiesDir, 'escape.js') },
+    { specifier: 'parse5', from: parse5Entry, target: resolve(parse5Dir, basename(parse5Entry)) },
+    { specifier: 'entities/decode', from: decodeEntry, target: resolve(entitiesDir, basename(decodeEntry)) },
+    { specifier: 'entities/escape', from: escapeEntry, target: resolve(entitiesDir, basename(escapeEntry)) },
   ]
   for (const { from } of modules) {
     if (!(await fileExists(from))) {
@@ -207,8 +205,8 @@ async function copyEngineWithDependencies(engineDir: string, outputs: OutputFile
   }
   const imports: BrowserImport[] = modules.map(({ specifier, target }) => ({ specifier, target }))
   await copyEngineRuntime(carveEngineDistPath, engineDir, imports, outputs)
-  await copyEngineRuntime(parse5Esm, parse5Dir, imports, outputs, ['cjs'])
-  await copyEngineRuntime(entitiesEsm, entitiesDir, imports, outputs)
+  await copyEngineRuntime(dirname(parse5Entry), parse5Dir, imports, outputs, ['cjs'])
+  await copyEngineRuntime(dirname(decodeEntry), entitiesDir, imports, outputs)
 }
 
 /** A link that the build does not read, so what lies behind it may be missing from the sources. */

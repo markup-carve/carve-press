@@ -10,6 +10,8 @@ CarvePress turns `.crv` files into a static documentation site. The fastest path
 
 ## Install
 
+CarvePress requires Node.js 20.19 or newer.
+
 ```bash "npm"
 npm install --save-dev @markup-carve/carve-press
 ```
