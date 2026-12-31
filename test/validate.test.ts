@@ -231,6 +231,14 @@ describe('validateCrossrefs', () => {
     )
   })
 
+  it('fails on a pasted Markdown separator row unless the site turns the rule off', () => {
+    const pasted = '= T\n\n| a | b |\n|---|---|\n| 1 | 2 |\n'
+    expect(() => validateCrossrefs([src(pasted)])).toThrow(/a\.crv:4:1 markdown-table-separator-row/)
+    expect(() =>
+      validateCrossrefs([src(pasted)], undefined, { rules: { 'markdown-table-separator-row': 'off' } }),
+    ).not.toThrow()
+  })
+
   it('fails on a hint-severity rule the site turns on', () => {
     const mixed = '# A\n\n= B\n'
     expect(() => validateCrossrefs([src(mixed)])).not.toThrow()

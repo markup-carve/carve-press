@@ -67,6 +67,8 @@ Run `npx carve-press build`.
 {{ ./shared.crv@region:usage }}
 ```
 
+A page reads at most 1,000 includes, nested ones counted; more stop the build.
+
 Build-time lint covers included files as well as the page, and reports a
 finding at the included file's own line. A lint warning fails the build. A
 hint about a non-canonical spelling does not, and a deprecated spelling that

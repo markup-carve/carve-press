@@ -4,12 +4,14 @@
 
 ## [0.2.4] - 2026-12-31
 
-CarvePress 0.2.4 removes old files from the output folder, writes the right links when clean URLs are off, and builds a site with a playground under pnpm.
+CarvePress 0.2.4 removes old files from the output folder, writes the right links when clean URLs are off, builds a site with a playground under pnpm, and is built on Carve 0.2.4.
 
 ### Breaking
 
-- CarvePress needs Node.js 20.19 or later, because the HTML parser of the next Carve engine does. Update Node.js before you update the package (#173).
+- CarvePress needs Node.js 20.19 or later, because the HTML parser of Carve 0.2.4 does. Update Node.js before you update the package (#173).
 - With `cleanUrls: false`, every written URL names the published file: links, search results, canonical URLs, the sitemap, `llms.txt` and feeds have `/guide.html` where they had `/guide`. Feed readers may show old items again (#161).
+- A table with a pasted Markdown separator row (`|---|---|`) stops the build with `markdown-table-separator-row`. Mark the header cells with `|=` and delete that row, or set the rule to `off` in `carve.lint.rules` (#174).
+- A page reads at most 1,000 includes; more stop the build. Split such a page (#174).
 
 ### Fixes
 
@@ -27,6 +29,8 @@ CarvePress 0.2.4 removes old files from the output folder, writes the right link
 
 ### Improvements
 
+- Pages and playground previews use Carve 0.2.4, which also fixes a denial of service in the HTML parser ([GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84)). Its formatter escapes some text differently, so run `carve-press fmt` again if `fmt --check` fails (#174).
+- Highlighting uses carve-grammars 0.2.10, which colors more marks in tables and lists (#174).
 - A site extension can list the files it writes with `outputs.add`, so a later build removes them too (#166).
 - `carve-press routes` lists the routes from `rewrites`, and the preview serves clean URLs that contain a dot (#160).
 
