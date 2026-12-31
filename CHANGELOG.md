@@ -4,7 +4,7 @@
 
 ## [0.2.4] - 2026-12-31
 
-CarvePress 0.2.4 removes old files from the output folder, writes the right links when clean URLs are off, builds a site with a playground under pnpm, and is built on Carve 0.2.4.
+CarvePress 0.2.4 removes old files from the output folder, writes the right links when clean URLs are off, builds a site with a playground under pnpm, and is built on carve-js 0.2.5.
 
 ### Breaking
 
@@ -29,8 +29,8 @@ CarvePress 0.2.4 removes old files from the output folder, writes the right link
 
 ### Improvements
 
-- Pages and playground previews use Carve 0.2.4, which also fixes a denial of service in the HTML parser ([GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84)). Its formatter escapes some text differently, so run `carve-press fmt` again if `fmt --check` fails (#174).
-- Highlighting uses carve-grammars 0.2.10, which colors more marks in tables and lists (#174).
+- Pages and playground previews use carve-js 0.2.5, which also fixes a denial of service in the HTML parser ([GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84)). Its formatter escapes some text differently, so run `carve-press fmt` again if `fmt --check` fails (#174).
+- Highlighting uses carve-grammars 0.2.11, which colors more marks in tables and lists (#174).
 - A site extension can list the files it writes with `outputs.add`, so a later build removes them too (#166).
 - `carve-press routes` lists the routes from `rewrites`, and the preview serves clean URLs that contain a dot (#160).
 
