@@ -240,6 +240,21 @@ describe('importSite', () => {
     expect(report.skipped.map((s) => s.path)).toEqual(['old/guide/start.md', 'old/index.md'])
   })
 
+  it('writes a table with an unsized column before a sized one without a visible attribute line', async () => {
+    const root = await mkdtemp(resolve(tmpdir(), 'cp-import-'))
+    await mkdir(resolve(root, 'old'))
+    await writeFile(
+      resolve(root, 'old/index.html'),
+      '<table><colgroup><col><col style="width:30%"></colgroup><tr><td>a</td><td>b</td></tr></table>\n',
+    )
+    const report = await importSite({ root, source: 'old', out: 'docs', from: 'html' })
+    const written = await readFile(resolve(root, 'docs/index.crv'), 'utf8')
+    expect(written).not.toContain('{widths=')
+    expect(written).toMatch(/^\| a \| b \|\n/)
+    const columnLosses = report.pages[0]!.diagnostics.filter((d) => d.message.includes('field columns of a table'))
+    expect(columnLosses).toHaveLength(1)
+  })
+
   it('needs from for a single file with an unknown extension', async () => {
     const root = await legacy()
     await writeFile(resolve(root, 'page.txt'), '# T\n')
