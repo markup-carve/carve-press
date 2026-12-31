@@ -53,7 +53,7 @@ The job uses Node 22, runs `npm ci`, `npm run build`, `npm test`, and `npm run d
 
 ## Base Path
 
-Project pages need `base: '/carve-press/'` because the site is served below `https://markup-carve.github.io/carve-press/`. Keep authored internal links rooted at the site route, such as `/guide/getting-started`; CarvePress rewrites rendered URLs with the configured base.
+Project pages need `base: '/carve-press/'` because the site is served below `https://markup-carve.github.io/carve-press/`. Keep authored internal links rooted at the site route, such as `/guide/getting-started`; CarvePress rewrites rendered URLs with the configured base. A link in a page that already starts with the base stays as it is. So where a folder has the same name as the base, such as `/blog/` in a site with `base: '/blog/'`, write the base as well: `/blog/blog/my-post`.
 
 ## Route Manifest
 

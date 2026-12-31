@@ -16,6 +16,7 @@ CarvePress 0.2.4 removes old files from the output folder, writes the right link
 ### Fixes
 
 - `build` and `dev` remove the pages, public files, redirects and assets that an earlier build wrote and the site no longer has. Changed or unknown files stay, and `build` names each removed file. Empty `outDir` once to clear out older leftovers (#166, #167, #171).
+- A blog under the same path as the site base, such as `/blog/` for both, builds, and its posts are at `/blog/blog/` (#172).
 - A site with a playground builds under pnpm. Where a site has its own copy of the Carve engine, the playground uses the version that renders the pages (#173).
 - Link validation accepts public files, percent-encoded paths, trailing slashes and `.html` pages as a static host does. External links in the sidebar and in the previous and next links no longer get the site base (#160, #165).
 - Pages whose file name contains `%`, `#` or `?` can be linked, and a page named like a public file no longer takes over its links (#161, #171).
