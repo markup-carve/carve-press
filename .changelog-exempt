@@ -2,3 +2,6 @@
 126: CI check for commit pins, nothing shipped
 136: Dependency pin refresh to carve-grammars 0.2.1; no user-facing behavior change
 154: Release prep for 0.2.3, version fields and CHANGELOG only
+158: Reads the split clause cases of the spec checkout in CI, nothing shipped
+164: Pages workflow concurrency, nothing shipped
+168: CI triggers, nothing shipped

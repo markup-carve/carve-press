@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { buildSite } from '../src/build.js'
@@ -50,6 +50,37 @@ describe('P2 site features', () => {
     expect(heading).not.toContain('2026-01-01')
     expect(index).toContain('blog-card__meta')
     expect(index).toContain('blog-card__tags')
+  })
+
+  it.each([true, false])('links the posts where the blog has the same path as the base (cleanUrls: %s)', async (cleanUrls) => {
+    const { root } = await site({
+      'index.crv': '# Home\n',
+      'blog/a.crv': '---\ntitle: A\ndate: 2026-01-01\ntags: [News]\n---\n# A\n',
+      // What `/blog/a` names when its start is taken for the base.
+      'a.crv': '# Another page\n',
+    })
+    const outDir = await build(root, { base: '/blog/', cleanUrls, blog: { dir: 'blog', route: '/blog/' } })
+    const post = `/blog/blog/a${cleanUrls ? '' : '.html'}`
+    const index = await readFile(resolve(outDir, 'blog/index.html'), 'utf8')
+    expect(index).toContain(`<a href="${post}">A</a>`)
+    expect(index).toContain(`<a href="${post}">Read more</a>`)
+    expect(index).toContain('<a href="/blog/blog/tags/news/">News</a>')
+    expect(await readFile(resolve(outDir, 'blog/tags/index.html'), 'utf8')).toContain('<a href="/blog/blog/tags/news/">News</a>')
+    expect(await readFile(resolve(outDir, 'blog/tags/news/index.html'), 'utf8')).toContain(`<a href="${post}">A</a>`)
+  })
+
+  it('links a tag whose page begins like the base, and posts below a base with parentheses', async () => {
+    const { root } = await site({
+      'index.crv': '# Home\n',
+      'blog/a.crv': '---\ntitle: A\ndate: 2026-01-01\ntags: [News]\n---\n# A\n',
+    })
+    const options = { blog: { dir: 'blog', route: '/blog/', tagsRoute: '/' } }
+    await rm(resolve(root, 'docs/index.crv'))
+    const news = await readFile(resolve(await build(root, { ...options, base: '/news/' }), 'blog/index.html'), 'utf8')
+    expect(news).toContain('<a href="/news/news/">News</a>')
+    const odd = await readFile(resolve(await build(root, { ...options, base: '/a)b(/' }), 'blog/index.html'), 'utf8')
+    expect(odd).toContain('<a href="/a)b(/blog/a">Read more</a>')
+    expect(odd).toContain('<a href="/a)b(/news/">News</a>')
   })
 
   it('injects blog index, pagination, tag pages, and excludes drafts from derived files', async () => {

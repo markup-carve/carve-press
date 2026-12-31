@@ -70,7 +70,7 @@ Common flags: `--root <dir>`, `--port <n>`, `--host <host>`, `--open`, `--force`
 
 `tableOfContents` is deliberately not in any preset: it injects a table of contents into every document, which duplicates the theme's outline column. Use a `::: toc` block on the pages that want one - that is what `tocPlacement` is for.
 
-Executable or remote-content diagram factories such as `mermaid`, `d2`, `graphviz`, `wavedrom`, `abc`, `plantuml`, `vegaLite`, `chart`, and `fencedRender` are deliberately left out of every preset because they can require extra runtimes, execute renderers, or embed remote-capable content.
+Executable or remote-content diagram factories such as `mermaid`, `d2`, `graphviz`, `wavedrom`, `abc`, `plantuml`, `vegaLite`, `chart`, `tableChart`, and `fencedRender` are deliberately left out of every preset because they can require extra runtimes, execute renderers, or embed remote-capable content.
 
 ## `::: compare` renders live HTML
 

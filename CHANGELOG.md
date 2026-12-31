@@ -2,6 +2,43 @@
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-31
+
+CarvePress 0.2.4 removes old files from the output folder, writes the right links when clean URLs are off, builds a site with a playground under pnpm, and is built on carve-js 0.2.5.
+
+### Breaking
+
+- CarvePress needs Node.js 20.19 or later, because the HTML parser of Carve 0.2.4 does. Update Node.js before you update the package (#173).
+- With `cleanUrls: false`, every written URL names the published file: links, search results, canonical URLs, the sitemap, `llms.txt` and feeds have `/guide.html` where they had `/guide`. Feed readers may show old items again (#161).
+- A table with a pasted Markdown separator row (`|---|---|`) stops the build with `markdown-table-separator-row`. Mark the header cells with `|=` and delete that row, or set the rule to `off` in `carve.lint.rules` (#174).
+- A page reads at most 1,000 includes; more stop the build. Split such a page (#174).
+
+### Fixes
+
+- `build` and `dev` remove the pages, public files, redirects and assets that an earlier build wrote and the site no longer has. Changed or unknown files stay, and `build` names each removed file. Empty `outDir` once to clear out older leftovers (#166, #167, #171).
+- After `srcDir` is renamed, the next build also removes what the old folder left in the output (#170).
+- Builds that finish at the same time update the list of written files in turn. One that waits longer than 20 seconds fails and names the lock file (#170).
+- A blog under the same path as the site base, such as `/blog/` for both, builds, and its posts are at `/blog/blog/` (#172).
+- A site with a playground builds under pnpm. Where a site has its own copy of the Carve engine, the playground uses the version that renders the pages (#173).
+- Link validation accepts public files, percent-encoded paths, trailing slashes and `.html` pages as a static host does. External links in the sidebar and in the previous and next links no longer get the site base (#160, #165).
+- Pages whose file name contains `%`, `#` or `?` can be linked, and a page named like a public file no longer takes over its links (#161, #171).
+- A custom 404 page is linted like any other page, so an existing problem in it now stops the build (#161).
+- The copy button keeps strings, spaces and comments as written, and drops only the notation comments that the highlighter used (#159, #165).
+- Titles, the outline and search text keep apostrophes, dots and dashes, so `Don't panic` is no longer listed as "Dont panic" (#162).
+- An unknown token such as `|constructor|` no longer stops the build, a table in a figure group keeps its panel, and code and comment blocks can show the old `%% @include:` spelling (#162).
+- `carve-press new --title` writes titles with a colon or `#` as valid YAML. Blog cards show the first heading of a post without a title, and excerpts show inline code literally (#163).
+- `carve-press import` finds the article of an HTML page that uses custom elements such as `main-menu` or a `>` inside an attribute (#159).
+- Code keeps its colors when the build runs on a busy machine. If highlighting a line still takes too long, the build names the page and renders it again next time (#169).
+
+### Improvements
+
+- Pages and playground previews use carve-js 0.2.5, which also fixes a denial of service in the HTML parser ([GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84)). Its formatter escapes some text differently, so run `carve-press fmt` again if `fmt --check` fails (#174).
+- Highlighting uses carve-grammars 0.2.11, which colors more marks in tables and lists (#174).
+- A site extension can list the files it writes with `outputs.add`, so a later build removes them too (#166).
+- `carve-press routes` lists the routes from `rewrites`, and the preview serves clean URLs that contain a dot (#160).
+
+**Full Changelog**: https://github.com/markup-carve/carve-press/compare/v0.2.3...v0.2.4
+
 ## [0.2.3] - 2026-12-19
 
 CarvePress 0.2.3 is built on Carve 0.2.3, lets a site choose its lint rules, and reads frontmatter written under attribute lines.

@@ -485,6 +485,16 @@ describe('a build whose sources or output are not as expected', () => {
     expect(await build()).toEqual(['old.svg', 'old/index.html'])
   }, 30_000)
 
+  it('succeeds when the other build lets go of the list after more than ten seconds', async () => {
+    const { build, remove, list } = await site(old)
+    await build()
+    const lock = `${await list()}.lock`
+    await removeOld(remove)
+    await writeFile(lock, `${hostname()}\n${process.pid}\nx`)
+    setTimeout(() => void rm(lock), 13_000)
+    expect(await build()).toEqual(['old.svg', 'old/index.html'])
+  }, 60_000)
+
   it('takes over the lock of a process that is gone, but no other', async () => {
     const { build, remove, list } = await site(old)
     await build()
@@ -599,6 +609,68 @@ describe('builds of two source folders into one output folder', () => {
     expect(await build(v1)).toEqual(['c/index.html', 'd/index.html'])
     expect(existsSync(out('b2/index.html')) && existsSync(out('d2/index.html'))).toBe(true)
     expect([await build(), await build(v1)]).toEqual([[], []])
+  })
+
+  it('takes over the files of a source folder that was renamed', async () => {
+    const { root, build, remove, out } = await site(two)
+    await build()
+    await build(v1)
+    await rename(resolve(root, 'docs'), resolve(root, 'content'))
+    await remove('content/a.crv')
+    const content = { srcDir: 'content' }
+    expect(await build(content)).toEqual(['a/index.html'])
+    expect(existsSync(out('c/index.html'))).toBe(true)
+    await remove('content/b.crv')
+    expect(await build(content)).toEqual(['b/index.html'])
+  })
+
+  it('takes over the files of a renamed source folder after a failed build', async () => {
+    const { root, build, write, remove } = await site(two)
+    await build()
+    await rename(resolve(root, 'docs'), resolve(root, 'content'))
+    await remove('content/a.crv')
+    const content = { srcDir: 'content' }
+    await write('content/bad.crv', '[x](/none)\n\n# Bad\n')
+    await expect(build(content)).rejects.toThrow('dead internal link')
+    await remove('content/bad.crv')
+    expect(await build(content)).toEqual(['a/index.html'])
+  })
+
+  it.each([['docs', 'v9', 'v9'], ['.', 'v9', 'v9/docs']])('keeps the files of a source folder reached through a link that is gone (%s)', async (target, name, srcDir) => {
+    const { root, build, out } = await site(two)
+    await symlink(target, resolve(root, name))
+    await build({ srcDir, rewrites: { 'a.crv': '/archive/a' } })
+    await build()
+    await rm(resolve(root, name))
+    expect(await build()).toEqual([])
+    expect(existsSync(out('archive/a/index.html'))).toBe(true)
+  })
+
+  it('keeps the files of a linked source folder beside a linked project folder', async () => {
+    const { root } = await site()
+    const base = dirname(root)
+    for (const dir of ['real/v9', 'links']) await mkdir(resolve(base, dir), { recursive: true })
+    for (const name of ['index', 'a']) await writeFile(resolve(base, `real/v9/${name}.crv`), `# ${name}\n`)
+    await rename(root, resolve(base, 'real/project'))
+    for (const name of ['project', 'v9']) await symlink(`../real/${name}`, resolve(base, 'links', name))
+    const build = async (config: Partial<UserConfig>) =>
+      (await buildSite({ root: resolve(base, 'links/project'), config: { title: 'Site', routeManifest: false, themeConfig: { sidebar: {} }, ...config } })).removed
+    await build({ srcDir: '../v9', rewrites: { 'a.crv': '/archive/a' } })
+    await rm(resolve(base, 'links/v9'))
+    expect(await build({ srcDir: '../../real/v9' })).toEqual([])
+  })
+
+  it('keeps the files of a source folder that is gone or was renamed and made again', async () => {
+    const { root, build, write, out } = await site({ ...two, 'v2/index.crv': '# V2\n' })
+    await build()
+    await rm(resolve(root, 'docs'), { recursive: true })
+    expect(await build({ srcDir: 'v2' })).toEqual([])
+    await build(v1)
+    await rename(resolve(root, 'v1'), resolve(root, 'v3'))
+    await write('v1/index.crv', '# V1\n')
+    await rm(resolve(root, 'v3/c.crv'))
+    expect(await build({ srcDir: 'v3' })).toEqual([])
+    expect(existsSync(out('a/index.html')) && existsSync(out('c/index.html'))).toBe(true)
   })
 
   it('leaves a page that both write to the last writer', async () => {

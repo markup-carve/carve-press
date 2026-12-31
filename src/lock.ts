@@ -5,7 +5,7 @@ import { hostname } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BuildError } from './errors.js'
 
-const WAIT_MS = 10_000
+const WAIT_MS = 20_000
 const HOUR_MS = 3_600_000
 
 const isError = (error: unknown, code: string): boolean => (error as NodeJS.ErrnoException).code === code
@@ -57,8 +57,8 @@ async function takeAway(lock: string, owner: string): Promise<boolean> {
 }
 
 /** Runs `action` while nothing else, in this process or another, holds the file `lock`; throws a `BuildError` when that takes too long. */
-export async function withLock<T>(lock: string, action: () => Promise<T>): Promise<T> {
-  const end = Date.now() + WAIT_MS
+export async function withLock<T>(lock: string, action: () => Promise<T>, waitMs = WAIT_MS): Promise<T> {
+  const end = Date.now() + waitMs
   for (;;) {
     try {
       await writeFile(lock, `${hostname()}\n${process.pid}\n${randomUUID()}`, { flag: 'wx' })

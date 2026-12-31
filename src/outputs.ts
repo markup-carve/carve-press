@@ -8,6 +8,9 @@ import { sha256 } from './render-cache.js'
 
 const FORMAT = 2
 
+/** How long a build that failed anyway waits for the list. */
+const FAILED_WAIT_MS = 10_000
+
 /** Written files with their hashes. */
 type Files = Map<string, string>
 
@@ -87,6 +90,38 @@ function parseList(text: string | undefined, outDir: string): Map<string, Files>
   }
 }
 
+/** The identity of each listed source folder; empty for a damaged list. */
+function parseFolders(text: string | undefined): Map<string, string> {
+  try {
+    const { folders } = JSON.parse(text ?? '') as { folders?: Record<string, unknown> }
+    return new Map(Object.entries(folders ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+  } catch {
+    return new Map()
+  }
+}
+
+/**
+ * Stays the same when a folder is renamed. The time of creation tells it from a later folder that got the
+ * same inode; undefined where the file system does not know that time.
+ */
+function folderIdentity(path: string): string | undefined {
+  try {
+    const { dev, ino, birthtimeNs } = statSync(path, { bigint: true })
+    return birthtimeNs > 0n ? `${dev}:${ino}:${birthtimeNs}` : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function isMissing(path: string): boolean {
+  try {
+    lstatSync(path)
+    return false
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+  }
+}
+
 /** Names the file a path leads to, also through a link or in another spelling. */
 function identity(path: string): string | undefined {
   try {
@@ -117,6 +152,9 @@ export class OutputFiles {
   /** What earlier builds of this source folder wrote. */
   private previous: Files = new Map()
   private source = ''
+  private folder: string | undefined
+  /** The identities of the other source folders. */
+  private folders = new Map<string, string>()
 
   private constructor(
     private readonly root: string,
@@ -161,8 +199,26 @@ export class OutputFiles {
       this.stamps = new Map()
     }
     this.source = relative(this.root, srcDir).split(sep).join('/')
-    this.previous = this.others.get(this.source) ?? new Map()
-    this.others.delete(this.source)
+    // Reached through a link, a folder has a second name, and the loss of one name is no rename.
+    const below = pathBelow(this.root, srcDir)
+    const isLinked = below === undefined || sources[1] !== resolve(sources[0]!, below)
+    this.folder = isLinked ? undefined : folderIdentity(srcDir)
+    this.separate(this.others)
+  }
+
+  /** Splits the list into the files of this source folder, also under an earlier name of it, and those of the others. */
+  private separate(listed: Map<string, Files>): void {
+    this.previous = listed.get(this.source) ?? new Map()
+    listed.delete(this.source)
+    this.folders = parseFolders(this.text)
+    this.folders.delete(this.source)
+    for (const [source, folder] of this.folders) {
+      // A folder that is only gone can be a version whose pages are to stay.
+      if (folder !== this.folder || !isMissing(resolve(this.root, source))) continue
+      this.previous = new Map([...(listed.get(source) ?? []), ...this.previous])
+      listed.delete(source)
+    }
+    this.others = listed
   }
 
   /** Lists a file right after this build wrote or changed it; `path` is absolute. */
@@ -205,17 +261,21 @@ export class OutputFiles {
       return await this.inTurn(() => this.removeStale(mayRemove))
     } catch (error) {
       // Without its entries, a later build of another source folder could remove a file of this one.
-      if (error instanceof BuildError) throw error
+      if (error instanceof BuildError) {
+        // `fail` would wait for the same lock again.
+        this.state = 'off'
+        throw error
+      }
       return { removed: [], error: error instanceof Error ? error : new Error(String(error)) }
     }
   }
 
   /** Runs `update` while no other build updates the list. */
-  private async inTurn<T>(update: () => Promise<T>): Promise<T> {
+  private async inTurn<T>(update: () => Promise<T>, waitMs?: number): Promise<T> {
     if ((await realOrSelf(this.outDir)) !== this.realOutDir) throw new Error(`${this.outDir} leads to another folder than before the build`)
     const file = listFile(this.root, this.realOutDir)
     await mkdir(dirname(file), { recursive: true })
-    return withLock(`${file}.lock`, update)
+    return withLock(`${file}.lock`, update, waitMs)
   }
 
   private async removeStale(mayRemove: () => Promise<boolean>): Promise<{ removed: string[]; error?: Error }> {
@@ -274,17 +334,15 @@ export class OutputFiles {
       return this.store(new Map([...this.previous, ...(await this.writtenHashes())]))
     }
     // The error that made the build fail matters more.
-    await this.inTurn(update).catch(() => undefined)
+    await this.inTurn(update, FAILED_WAIT_MS).catch(() => undefined)
   }
 
   /** Reads the list again and tells whether another build changed it since this one started. */
   private async refresh(): Promise<boolean> {
     const text = await readText(listFile(this.root, this.realOutDir))
     if (text === this.text) return false
-    const listed = parseList(text, this.outDir)
-    this.previous = listed.get(this.source) ?? new Map()
-    listed.delete(this.source)
-    this.others = listed
+    this.text = text
+    this.separate(parseList(text, this.outDir))
     return true
   }
 
@@ -317,11 +375,14 @@ export class OutputFiles {
     const sources = new Map([...this.others, [this.source, files]])
     const byName = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : 1)
     const listed = [...sources].filter(([, list]) => list.size > 0).sort(byName).map(([source, list]) => [source, Object.fromEntries([...list].sort(byName))])
+    const identities = new Map(this.folders)
+    if (this.folder !== undefined) identities.set(this.source, this.folder)
+    const folders = Object.fromEntries(listed.flatMap(([source]) => (identities.has(source as string) ? [[source, identities.get(source as string)]] : [])))
     try {
       const file = listFile(this.root, this.realOutDir)
       const temporary = `${file}.${randomUUID()}.tmp`
       // Replaced as a whole, so that no other build reads half of it.
-      await writeFile(temporary, `${JSON.stringify({ format: FORMAT, sources: Object.fromEntries(listed) })}\n`, 'utf8')
+      await writeFile(temporary, `${JSON.stringify({ format: FORMAT, sources: Object.fromEntries(listed), folders })}\n`, 'utf8')
       await rename(temporary, file)
       return undefined
     } catch (error) {
